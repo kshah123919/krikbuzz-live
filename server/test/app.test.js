@@ -1,0 +1,49 @@
+import { after, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { createApp } from '../src/app.js'
+import { readConfig } from '../src/config.js'
+
+const config = readConfig({})
+const server = createApp(config).listen(0, '127.0.0.1')
+await once(server, 'listening')
+after(() => server.close())
+const base = 'http://127.0.0.1:' + server.address().port
+
+test('health returns the exact competition response', async () => {
+  const res = await fetch(base + '/api/health')
+  assert.equal(res.status, 200)
+  assert.match(res.headers.get('content-type'), /^application\/json/)
+  assert.equal(await res.text(), '{"status":"ok"}')
+})
+
+test('only the configured origin gets CORS permission', async () => {
+  for (const origin of [config.CLIENT_ORIGIN, 'https://other.example']) {
+    const res = await fetch(base + '/api/health', { headers: { origin } })
+    assert.equal(res.headers.get('access-control-allow-origin'),
+      origin === config.CLIENT_ORIGIN ? origin : null)
+  }
+})
+
+test('malformed JSON gets a sanitized error', async () => {
+  const res = await fetch(base, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{private'
+  })
+  assert.equal(res.status, 400)
+  assert.deepEqual(await res.json(), { error: 'Invalid request' })
+})
+
+test('unknown routes return JSON', async () => {
+  const res = await fetch(base + '/missing')
+  assert.equal(res.status, 404)
+  assert.deepEqual(await res.json(), { error: 'Not found' })
+})
+
+test('rejects invalid settings and requires MongoDB in production', () => {
+  for (const env of [{ PORT: '0' }, { CLIENT_ORIGIN: 'https://example.org/path' },
+    { MONGODB_URI: 'invalid' }, { NODE_ENV: 'production' }]) {
+    assert.throws(() => readConfig(env), /Invalid configuration/)
+  }
+  const uri = 'mongodb://127.0.0.1/krikbuzz'
+  assert.equal(readConfig({ NODE_ENV: 'production', MONGODB_URI: uri }).MONGODB_URI, uri)
+})

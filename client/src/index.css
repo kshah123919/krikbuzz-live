@@ -1,0 +1,28 @@
+@import "tailwindcss";
+
+:root {
+  --background: #f2f6f5;
+  --foreground: #102e30;
+  --card: white;
+  --card-foreground: var(--foreground);
+  --primary: #047857;
+  --primary-foreground: white;
+  --border: #d8e5e1;
+  --radius: 1rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-border: var(--border);
+  --radius-xl: var(--radius);
+}
+
+@layer base {
+  * { @apply border-border; }
+  body { @apply bg-background text-foreground; }
+}
