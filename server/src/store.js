@@ -30,7 +30,7 @@ export async function ensureDemo() {
 
 async function latest(match) {
   const last = await Ball.findOne({ matchId: match._id })
-    .sort({ seq: -1 }).select('seq state').lean()
+    .readConcern('majority').sort({ seq: -1 }).select('seq state').lean()
   return last ?? { seq: 0, state: initialState(match.teams) }
 }
 
@@ -44,7 +44,7 @@ export async function listMatches() {
 
 export async function history(matchId, since) {
   if (!await Match.exists({ _id: matchId })) return null
-  return Ball.find({ matchId, seq: { $gt: since } }).select('-_id').sort({ seq: 1 }).lean()
+  return Ball.find({ matchId, seq: { $gt: since } }).readConcern('majority').select('-_id').sort({ seq: 1 }).lean()
 }
 
 export async function appendDelivery(match, outcome = randomOutcome()) {
