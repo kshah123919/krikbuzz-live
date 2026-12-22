@@ -1,12 +1,28 @@
 import express from 'express'
 import cors from 'cors'
 
-export function createApp(config) {
+export function createApp(config, store) {
   const app = express()
   app.disable('x-powered-by')
   app.use(cors({ origin: [config.CLIENT_ORIGIN] }))
   app.use(express.json({ limit: '32kb' }))
   app.get('/api/health', (_req, res) => res.json({ status: 'ok' }))
+  app.use('/api/matches', (_req, res, next) => {
+    if (!store) return res.status(503).json({ error: 'Database unavailable' })
+    next()
+  })
+  app.get('/api/matches', async (_req, res) => {
+    res.json({ matches: await store.listMatches() })
+  })
+  app.get('/api/matches/:id/balls', async (req, res) => {
+    const since = req.query.since ?? '0'
+    if (typeof since !== 'string' || !/^[0-9]+$/.test(since) || !Number.isSafeInteger(Number(since))) {
+      return res.status(400).json({ error: 'Invalid sequence' })
+    }
+    const balls = await store.history(req.params.id, Number(since))
+    if (!balls) return res.status(404).json({ error: 'Match not found' })
+    res.json({ balls })
+  })
   app.use((_req, res) => res.status(404).json({ error: 'Not found' }))
   app.use((err, _req, res, next) => {
     if (res.headersSent) return next(err)

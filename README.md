@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Solo India AI Open Round 2 entry. Phase 1 provides a development shell and a health API. See [requirements](REQUIREMENTS.md), [delivery order](PLAN.md), [architecture](ARCHITECTURE.md) and [contributor guidance](AGENTS.md).
+Solo India AI Open Round 2 entry. Phase 2 adds a persistent T20 simulator and match APIs to the development shell. See [requirements](REQUIREMENTS.md), [delivery order](PLAN.md), [architecture](ARCHITECTURE.md) and [contributor guidance](AGENTS.md).
 
 ## Run from the repository root
 
@@ -28,7 +28,7 @@ docker run -d --name krik-phase1 -p 127.0.0.1:27017:27017 mongo:8
 MONGODB_URI=mongodb://127.0.0.1:27017/krikbuzz NODE_ENV=production PORT=3001 npm start
 ```
 
-The first command creates a local MongoDB container. For an existing stopped container use `docker start krik-phase1`. The second starts a separate API after connecting. Check for the connection message and request health on port 3001. Stop MongoDB with `docker stop krik-phase1` after stopping that API.
+The first command creates a local MongoDB container. For an existing stopped container use `docker start krik-phase1`. The second starts a separate API after connecting. Run only one simulator per database. Check for the connection message and request health on port 3001. Stop MongoDB with `docker stop krik-phase1` after stopping that API.
 
 JWT_SECRET, AI_PROVIDER, GEMINI_API_KEY and GROQ_API_KEY are unused placeholders. Keep credentials in local .env or a deployment secret store. .gitignore excludes local environment files, keys, database files, dependencies and builds.
 
@@ -45,4 +45,14 @@ JWT_SECRET, AI_PROVIDER, GEMINI_API_KEY and GROQ_API_KEY are unused placeholders
 - src/config.js uses zod to validate environment settings. Node loads .env natively.
 - src/index.js owns startup, the mongoose connection and shutdown.
 - src/app.js configures express routing, cors origin permissions, JSON parsing, health and error responses.
-- test/app.test.js uses built-in Node tests, assertions and fetch for configuration and HTTP contracts. No database or provider credentials are needed for the suite.
+- test/app.test.js uses built-in Node tests, assertions and fetch for configuration and HTTP contracts. The MongoDB integration group below requires a test server.
+
+## Phase 2 demo
+
+Start MongoDB as above. Set MONGODB_URI=mongodb://127.0.0.1:27017/krikbuzz in the root .env and run `npm run dev:server`. Without a URI the local health route still works and match routes return 503. The frontend remains a shell.
+
+- `curl -fsS http://localhost:3000/api/matches` returns `{"matches":[...]}`. Find id demo and read seq, cycle, status, target, result and innings. The last innings contains the current scorecard.
+- `curl -fsS 'http://localhost:3000/api/matches/demo/balls?since=10'` returns `{"balls":[...]}` with every sequence above 10 in order. An omitted cursor starts at zero. Invalid cursors return 400 and unknown matches return 404. Save the last seq to avoid repeatedly downloading the full history.
+- Run `TEST_MONGODB_URI=mongodb://127.0.0.1:27017 npm test` from the root against a local test instance. The integration group creates and drops a random test database and needs permission to change its collection validator. Without the variable the group skips. Run `npm run build` separately.
+
+See the [walkthrough](ARCHITECTURE.md) for scoring examples, module responsibilities and recovery.
