@@ -1,2 +1,48 @@
-# krikbuzz-live
-Real-time AI-powered cricket match centre
+# Krikbuzz Live
+
+Solo India AI Open Round 2 entry. Phase 1 provides a development shell and a health API. See [requirements](REQUIREMENTS.md), [delivery order](PLAN.md), [architecture](ARCHITECTURE.md) and [contributor guidance](AGENTS.md).
+
+## Run from the repository root
+
+Use Node.js 24 and npm 11. Run each development process in its own terminal.
+
+| Command | Purpose |
+| --- | --- |
+| `npm ci` | Install both workspaces from the shared lockfile. Append `--cache /tmp/krik-npm` if the home cache is read-only in Cloud. |
+| `cp -n .env.example .env` | Optionally create local settings without overwriting an existing file. Restart the API after edits. |
+| `npm run dev:server` | Start Express in Node watch mode on port 3000. |
+| `npm run dev:client` | Start Vite on http://localhost:5173 with hot reload. |
+| `curl -fsS http://localhost:3000/api/health` | Expect exactly `{"status":"ok"}`. |
+| `npm test` | Run Vitest and Node's test runner, including HTTP requests on an ephemeral port. |
+| `npm run build` | Type-check the client, bundle into client/dist and syntax-check server sources. |
+| `NODE_ENV=production npm start` | Run server ES modules directly with a configured database. Serve the built client separately. |
+
+The initial `npm install` resolved the manifests and generated package-lock.json. Use `npm ci` for reproducible installs. The root package.json defines workspaces and commands. Each workspace package.json holds its dependencies and scripts.
+
+## Configuration
+
+.env.example lists server settings. PORT defaults to 3000. CLIENT_ORIGIN must exactly match the browser origin without a trailing slash. NODE_ENV accepts development, test or production. Blank MONGODB_URI permits local health checks only outside production. To exercise a local database with Docker, run the following commands.
+
+```sh
+docker run -d --name krik-phase1 -p 127.0.0.1:27017:27017 mongo:8
+MONGODB_URI=mongodb://127.0.0.1:27017/krikbuzz NODE_ENV=production PORT=3001 npm start
+```
+
+The first command creates a local MongoDB container. For an existing stopped container use `docker start krik-phase1`. The second starts a separate API after connecting. Check for the connection message and request health on port 3001. Stop MongoDB with `docker stop krik-phase1` after stopping that API.
+
+JWT_SECRET, AI_PROVIDER, GEMINI_API_KEY and GROQ_API_KEY are unused placeholders. Keep credentials in local .env or a deployment secret store. .gitignore excludes local environment files, keys, database files, dependencies and builds.
+
+## Client files and direct dependencies
+
+- index.html supplies the browser entry point. src/main.tsx mounts React using react-dom. src/App.tsx renders the shell.
+- vite.config.ts registers Vite, @vitejs/plugin-react for JSX and refresh, and @tailwindcss/vite for tailwindcss compilation. src/index.css defines styles and color tokens.
+- tsconfig.json enables strict TypeScript and mirrors Vite's @ alias. typescript runs the compiler. @types/react, @types/react-dom and @types/node describe the UI, renderer and Node configuration APIs.
+- components.json configures shadcn/ui for Vite and Tailwind v4. src/components/ui/card.tsx is a local adaptation of the shadcn Card. No runtime shadcn package is required. src/lib/utils.ts combines conditional classes with clsx and resolves conflicts with tailwind-merge.
+- src/App.test.tsx uses vitest and React DOM server rendering to check the heading and shared card.
+
+## Server files and direct dependencies
+
+- src/config.js uses zod to validate environment settings. Node loads .env natively.
+- src/index.js owns startup, the mongoose connection and shutdown.
+- src/app.js configures express routing, cors origin permissions, JSON parsing, health and error responses.
+- test/app.test.js uses built-in Node tests, assertions and fetch for configuration and HTTP contracts. No database or provider credentials are needed for the suite.
