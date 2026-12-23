@@ -12,28 +12,6 @@ async function profile(token: string, signal: AbortSignal): Promise<User> {
   return (await response.json()).user
 }
 
-export function Landing() {
-  useEffect(() => {
-    const controller = new AbortController()
-    async function redirect() {
-      const token = sessionStorage.getItem(key)
-      let destination = '/login'
-      if (token) {
-        try {
-          await profile(token, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]))
-          destination = '/dashboard'
-        } catch {
-          // A rejected or unavailable session must never block guest access.
-        }
-      }
-      if (!controller.signal.aborted) window.location.replace(destination)
-    }
-    redirect()
-    return () => controller.abort()
-  }, [])
-  return <main role="status">Opening Krikbuzz Live…</main>
-}
-
 export function Account() {
   const [user, setUser] = useState<User>()
   const [notice, setNotice] = useState('')
@@ -81,7 +59,22 @@ export function Account() {
   </nav>
 }
 
-export function AuthPage({ signup }: { signup: boolean }) {
+export function AuthPage({ signup, checkSession = false }: { signup: boolean; checkSession?: boolean }) {
+  useEffect(() => {
+    if (!checkSession) return
+    const token = sessionStorage.getItem(key)
+    if (!token) return
+    const controller = new AbortController()
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])
+    profile(token, signal).then(() => {
+      if (!signal.aborted && sessionStorage.getItem(key) === token) window.location.replace('/dashboard')
+    }).catch(() => {
+      // Keep the login form available if the saved session cannot be verified.
+    })
+    return () => controller.abort()
+  }, [checkSession])
+
+
   const [pending, setPending] = useState(false)
   const [visible, setVisible] = useState(false)
   const [error, setError] = useState('')
