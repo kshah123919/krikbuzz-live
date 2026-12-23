@@ -13,7 +13,17 @@ const schema = z.object({
   .refine(env => env.NODE_ENV !== 'production' || !!env.JWT_SECRET, { path: ['JWT_SECRET'] })
 
 export function readConfig(env) {
-  const result = schema.safeParse({ ...env, JWT_SECRET: env.JWT_SECRET || undefined, MONGODB_URI: env.MONGODB_URI || undefined })
+  let origin = env.CLIENT_ORIGIN
+  // Codespaces terminates TLS before Vite. Trust workspace metadata, never request headers.
+  if (env.CODESPACES === 'true' && (!env.NODE_ENV || env.NODE_ENV === 'development') &&
+      (!origin || origin === 'http://localhost:5173') && env.CODESPACE_NAME &&
+      env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN) {
+    origin = 'https://' + env.CODESPACE_NAME + '-5173.' + env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN
+  }
+  const result = schema.safeParse({
+    ...env, CLIENT_ORIGIN: origin, JWT_SECRET: env.JWT_SECRET || undefined,
+    MONGODB_URI: env.MONGODB_URI || undefined
+  })
   if (!result.success) {
     throw new Error('Invalid configuration for ' + result.error.issues.map(i => i.path.join('.')).join(', '))
   }

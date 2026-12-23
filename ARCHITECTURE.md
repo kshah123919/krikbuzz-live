@@ -56,7 +56,7 @@ This is one in-process hub. At high fan counts, per-client JSON serialization, r
 
 ## Phase 4 walkthrough
 
-1. Account.tsx uses a native modal dialog and labelled inputs. Signup and login share one form. Watching the match requires no account.
+1. App.tsx selects standalone routes before mounting the dashboard. Account.tsx shares one labelled form between login and signup. Successful submission replaces the current page with the dashboard, which restores the session. Watching the match requires no account.
 2. user.js uses Zod to trim names, normalize email case and reject invalid passwords before bcrypt. The byte limit prevents bcrypt truncation. Signup ignores unknown fields, including role. MongoDB's unique index resolves concurrent signups. Duplicate email returns 409, which reveals registration status. Password hashes are excluded from normal queries. Responses explicitly select only public profile fields.
 3. auth.js compares bcrypt hashes at cost 12, including a dummy comparison for an unknown email. Login failures share one message. express-rate-limit allows 15 combined login and signup requests per minute per connecting IP. The counter is process-local and a proxy may group users together. Review trusted proxy topology before deployment.
 4. jsonwebtoken signs an HS256 token with subject, issuer and one-hour expiry. authenticate verifies those constraints and loads the current database user. Missing or invalid credentials and deleted users return 401. requireRole checks the current database role and returns 403 for fans. Reuse authenticate for future protected endpoints. An admin calls the same guarded simulator tick as the timer, so persistence still precedes broadcast.
