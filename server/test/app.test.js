@@ -49,3 +49,17 @@ test('rejects invalid settings and requires MongoDB in production', () => {
   assert.throws(() => readConfig({ NODE_ENV: 'production', MONGODB_URI: uri }), /JWT_SECRET/)
   assert.equal(readConfig({ NODE_ENV: 'production', JWT_SECRET: randomBytes(32).toString('hex'), MONGODB_URI: uri }).MONGODB_URI, uri)
 })
+
+test('Codespaces development selects only the forwarded frontend origin', () => {
+  const env = {
+    CODESPACES: 'true', CODESPACE_NAME: 'krik-check',
+    GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: 'app.github.dev',
+    CLIENT_ORIGIN: 'http://localhost:5173'
+  }
+  assert.equal(readConfig(env).CLIENT_ORIGIN, 'https://krik-check-5173.app.github.dev')
+  const custom = 'https://sports.example.org'
+  assert.equal(readConfig({ ...env, CLIENT_ORIGIN: custom }).CLIENT_ORIGIN, custom)
+  assert.equal(readConfig({ ...env, CODESPACES: 'false' }).CLIENT_ORIGIN, env.CLIENT_ORIGIN)
+  assert.equal(readConfig({ ...env, NODE_ENV: 'production', JWT_SECRET: randomBytes(32).toString('hex'),
+    MONGODB_URI: 'mongodb://localhost/test' }).CLIENT_ORIGIN, env.CLIENT_ORIGIN)
+})

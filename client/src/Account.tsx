@@ -1,14 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 
 type User = { id: string; name: string; email: string; role: 'admin' | 'fan' }
 const key = 'krikbuzz.session'
 const action = 'rounded-lg bg-primary px-4 py-2 text-white font-semibold hover:brightness-90 disabled:opacity-60'
 
 export function Account() {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const [signup, setSignup] = useState(false)
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState('')
   const [user, setUser] = useState<User>()
   const [notice, setNotice] = useState('')
 
@@ -47,12 +43,24 @@ export function Account() {
     return () => clearTimeout(timer)
   }, [user])
 
-  function open(create: boolean) {
-    setSignup(create)
-    setError('')
-    setNotice('')
-    dialog.current?.showModal()
-  }
+  return <nav aria-label="Account" className="flex flex-wrap items-center gap-3 text-sm">
+    {notice && <span role="status">{notice}</span>}
+    {user ? <>
+      <span className="break-all font-semibold">{user.name} · <span className="capitalize text-primary">{user.role}</span></span>
+      <button onClick={() => logout()} className="underline">Log out</button>
+    </> : <>
+      <a href="/login" className="font-semibold hover:underline">Log in</a>
+      <a href="/signup" className={action}>Sign up</a>
+    </>}
+  </nav>
+}
+
+export function AuthPage({ signup }: { signup: boolean }) {
+  const [pending, setPending] = useState(false)
+  const [visible, setVisible] = useState(false)
+  const [error, setError] = useState('')
+  const title = signup ? 'Create your account' : 'Welcome back'
+  useEffect(() => { document.title = title + ' · Krikbuzz Live' }, [title])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -73,8 +81,7 @@ export function Account() {
       const data = await response.json()
       if (!response.ok) return setError(data.error || 'Please try again.')
       sessionStorage.setItem(key, data.token)
-      setUser(data.user)
-      dialog.current?.close()
+      window.location.replace('/')
     } catch {
       setError('Could not sign in. Check your connection and try again.')
     } finally {
@@ -82,36 +89,51 @@ export function Account() {
     }
   }
 
-  return <nav aria-label="Account" className="flex flex-wrap items-center gap-3 text-sm">
-    {notice && <span role="status">{notice}</span>}
-    {user ? <>
-      <span className="break-all font-semibold">{user.name} · <span className="capitalize text-primary">{user.role}</span></span>
-      <button onClick={() => logout()} className="underline">Log out</button>
-    </> : <>
-      <button onClick={() => open(false)} className="font-semibold hover:underline">Log in</button>
-      <button onClick={() => open(true)} className={action}>Sign up</button>
-    </>}
-    <dialog ref={dialog} aria-labelledby="account-title" onClose={() => dialog.current?.querySelector('form')?.reset()}
-      onCancel={event => { if (pending) event.preventDefault() }}
-      className="m-auto w-[min(26rem,92vw)] rounded-2xl bg-card p-6 text-foreground shadow-xl backdrop:bg-teal-950/55 sm:p-8">
-      <div className="flex items-center justify-between">
-        <span className="font-bold text-primary">Krikbuzz Live</span>
-        <button disabled={pending} aria-label="Close" className="size-9 text-2xl" onClick={() => dialog.current?.close()}>×</button>
+  return <main className="grid min-h-dvh grid-rows-[auto_1fr] bg-white lg:grid-cols-2 lg:grid-rows-1">
+    <section className="relative flex flex-col overflow-hidden bg-[#083e38] px-6 py-5 text-white lg:p-14">
+      <a href="/" className="flex w-fit items-center gap-3 text-xl font-black tracking-tight">
+        <svg viewBox="0 0 32 32" width="32" aria-hidden="true">
+          <circle cx="16" cy="16" r="16" fill="#bcf87c"/>
+          <path d="M4 6Q19 12 26 28M6 4Q21 10 28 26" fill="none" stroke="#083e38" strokeDasharray="3 1"/>
+        </svg>Krikbuzz Live
+      </a>
+      <div className="hidden grow flex-col justify-center lg:flex">
+        <p className="mt-10 text-5xl font-black leading-tight tracking-tight xl:text-6xl">
+          Every ball.<br/><span className="text-[#bcf87c]">Every over.</span>
+        </p>
+        <img src="/crease.svg" alt="" className="mx-auto w-full max-w-lg"/>
       </div>
-      <h2 id="account-title" className="my-4 text-2xl">{signup ? 'Create a fan account' : 'Welcome back'}</h2>
-      <form key={String(signup)} onSubmit={submit} className="grid gap-4 [&_input]:mt-1 [&_input]:block [&_input]:w-full [&_input]:rounded-lg [&_input]:border [&_input]:p-3 [&_input]:text-base">
-        {signup && <label>Name<input required name="name" autoComplete="name" maxLength={60} /></label>}
-        <label>Email<input type="email" required name="email" autoComplete="email" maxLength={254} /></label>
-        <label>Password<input type="password" name="password" required minLength={8}
-          autoComplete={signup ? 'new-password' : 'current-password'} />
-          {signup && <span className="text-xs text-slate-600">At least 8 characters, up to 72 bytes.</span>}
-        </label>
-        {error && <p role="alert" className="text-rose-700">{error}</p>}
-        <button disabled={pending} className={action}>{pending ? 'Please wait…' : signup ? 'Sign up' : 'Log in'}</button>
-      </form>
-      <button disabled={pending} className="mt-5 text-primary underline" onClick={() => open(!signup)}>
-        {signup ? 'Already registered? Log in' : 'New here? Sign up'}
-      </button>
-    </dialog>
-  </nav>
+    </section>
+    <section className="flex items-center justify-center px-6 py-10">
+      <div className="w-full max-w-sm">
+        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{title}</h1>
+        <p className="mt-3 text-slate-600">{signup ? 'Join Krikbuzz Live as a cricket fan.' : 'Log in to your Krikbuzz Live account.'}</p>
+        <form onSubmit={submit} className="mt-8 grid gap-5 text-sm font-semibold [&_input]:mt-2 [&_input]:block [&_input]:w-full [&_input]:rounded-lg [&_input]:border [&_input]:border-slate-300 [&_input]:p-3 [&_input]:text-base [&_input]:font-normal">
+          {signup && <label>Name<input required name="name" autoComplete="name" maxLength={60}/></label>}
+          <label>Email<input type="email" required name="email" autoComplete="email" maxLength={254}/></label>
+          <div>
+            <label htmlFor="password">Password</label>
+            <div className="relative">
+              <input id="password" type={visible ? 'text' : 'password'} name="password" required minLength={8}
+                style={{ paddingRight: '4.5rem' }} aria-describedby={signup ? 'hint' : undefined}
+                autoComplete={signup ? 'new-password' : 'current-password'}/>
+              <button type="button" className="absolute inset-y-0 right-0 px-4 text-primary"
+                aria-label={visible ? 'Hide password' : 'Show password'} onClick={() => setVisible(!visible)}>
+                {visible ? 'Hide' : 'Show'}
+              </button>
+            </div>
+            {signup && <p id="hint" className="mt-2 text-xs font-normal text-slate-600">At least 8 characters, up to 72 bytes.</p>}
+          </div>
+          {error && <p role="alert" className="text-rose-700">{error}</p>}
+          <button disabled={pending} aria-busy={pending} className={action + ' min-h-12 text-base'}>
+            {pending ? 'Please wait…' : signup ? 'Sign up' : 'Log in'}
+          </button>
+        </form>
+        <p className="mt-6 text-center text-sm">{signup ? 'Already registered?' : 'New to Krikbuzz Live?'}{' '}
+          <a className="font-bold text-primary underline" href={signup ? '/login' : '/signup'}>{signup ? 'Log in' : 'Sign up'}</a>
+        </p>
+        <a className="mt-8 block border-t pt-6 text-center text-sm font-semibold text-slate-600 hover:underline" href="/">Continue as guest <span aria-hidden="true">→</span></a>
+      </div>
+    </section>
+  </main>
 }

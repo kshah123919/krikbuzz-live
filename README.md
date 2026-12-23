@@ -109,3 +109,9 @@ unset admin_password
 POST /api/auth/signup with name, email and password returns 201. POST /api/auth/login with email and password returns 200. Both return `{ "token": "...", "user": { "id": "...", "name": "...", "email": "...", "role": "fan" } }` for a fan. Use `Authorization: Bearer <token>` on GET /api/auth/me and POST /api/matches/demo/simulate. The latter adds one delivery and returns its seq. An overlapping tick returns 409. No admin control appears on the scoreboard.
 
 Run `TEST_MONGODB_URI=mongodb://127.0.0.1:27017 npm test` against local MongoDB to include the account, persistence and live suites. Run `npm run build` for TypeScript, Vite and Node syntax checks.
+
+### Account pages and Codespaces troubleshooting
+
+Open `/login` or `/signup` directly. Both pages return to `/` after authentication. Continue as guest opens the public scoreboard. In a production static host, serve index.html for both routes while forwarding /api and /ws separately.
+
+If the score stays on Reconnecting, check Network → WS in the browser. The match connection should use the frontend host over WSS and return HTTP 101. HTTP 400 may indicate an origin mismatch. In Codespaces development, Vite accepts the exact port 5173 host from workspace metadata and Express infers its HTTPS origin when CLIENT_ORIGIN is unset or the localhost:5173 default. Remove stale custom origins or set CLIENT_ORIGIN to the exact current forwarded origin, then restart both processes. Keep origin checks enabled.
