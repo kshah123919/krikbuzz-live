@@ -28,9 +28,9 @@ function Feed({ balls }: { balls: Ball[] }) {
 }
 
 export function App({ path = globalThis.location?.pathname } = {}) {
-  if (path === '/') return <Landing />
+  if (path === '/dashboard' || path === '/dashboard/') return <Dashboard />
   if (path === '/login' || path === '/signup') return <AuthPage signup={path === '/signup'} />
-  return <Dashboard />
+  return <Landing />
 }
 
 function Dashboard() {
