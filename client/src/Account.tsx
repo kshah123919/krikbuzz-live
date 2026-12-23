@@ -29,9 +29,9 @@ export function Account() {
         })
         if (!response.ok) throw new Error()
         const data = await response.json()
-        if (!controller.signal.aborted) setUser(data.user)
+        if (!controller.signal.aborted && sessionStorage.getItem(key) === token) setUser(data.user)
       } catch {
-        if (!controller.signal.aborted) logout('Please log in again.')
+        if (!controller.signal.aborted && sessionStorage.getItem(key) === token) logout('Please log in again.')
       }
     }
     restore()
