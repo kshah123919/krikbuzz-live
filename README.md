@@ -2,6 +2,27 @@
 
 Solo India AI Open Round 2 entry. Phase 4 adds fan accounts and server-enforced admin simulation. Live viewing stays public. See [requirements](REQUIREMENTS.md), [delivery order](PLAN.md), [architecture](ARCHITECTURE.md) and [contributor guidance](AGENTS.md).
 
+## One-command preview in GitHub Codespaces
+
+From the repository root in a Codespaces terminal, run the following command.
+
+```bash
+npm run preview
+```
+
+Open the printed HTTPS link or use **Ports → 5173**. Keep the port private. No laptop setup is needed. Leave the terminal running. Ctrl+C stops both app servers and leaves MongoDB intact. After a phase merges, run the command again in the same checkout. A second terminal can request a restart of a preview launched by this command.
+
+**First use** A new Codespace created from main after this PR merges already includes the command. For an older checkout, first check `git status`. Once clean, run `git switch main && git pull --ff-only origin main` once to obtain the launcher. Use Node 24, npm 11, Git, Bash, flock and Docker in Codespaces.
+
+- Clean main fetches origin/main and fast-forwards when possible. Dirty trees (including untracked files), other branches and locally divergent histories keep their own files. Nothing is stashed, reset or pushed. A failed fetch stops startup.
+- The launcher checks ports 3000 and 5173 before installation. It leaves unrelated processes alone. Stop old manually launched dev servers with Ctrl+C if they occupy those ports.
+- The first run installs from the lockfile with npm ci. Changes to the manifests, lockfile, Node or npm version, or an unhealthy npm dependency tree trigger reinstallation.
+- The default database is krikbuzz. The launcher starts krikbuzz-mongo or creates it with a loopback-only port and the named volume krikbuzz-mongo-data. When only the older krik-phase1 exists, it reuses that container to preserve data. An explicit external or custom-port MONGODB_URI selects that database instead of starting Docker. Use a development database because the simulator writes continuously.
+- An exported JWT_SECRET or existing root .env secret takes precedence. Otherwise the launcher generates a random 32-byte secret once in the ignored .env. Keep that file private. A short configured secret fails validation and is never replaced automatically.
+- The launcher sets the exact Codespaces frontend origin and Vite hostname for the session. It checks the app and proxied demo API before printing the link. Outside Codespaces it uses localhost:5173.
+
+To test the launcher with port 3000 free, run `node --test scripts/preview.test.mjs`. The tests use a temporary Git repository and simulated Docker command responses.
+
 ## Run from the repository root
 
 Use Node.js 24 and npm 11. Run each development process in its own terminal.
@@ -62,35 +83,6 @@ See the [walkthrough](ARCHITECTURE.md) for scoring examples, module responsibili
 The server uses ws on the existing Express HTTP listener. Connect with `/ws?matchId=demo&since=0` for full replay. A ball frame contains type "ball", matchId, seq, the delivery fields and state (the scorecard after that ball). Reuse the last contiguous seq on reconnect. In production, forward both /api and WebSocket upgrades on /ws from the frontend host to the same API instance. Use HTTPS and WSS and set CLIENT_ORIGIN to the exact public frontend origin.
 
 The MongoDB test command above also runs server/test/live.test.js. Use a single-host local test URI. The test starts a separate Node process with a random database and port, replays 33 seeded deliveries, measures five live deliveries at 50 clients, reconnects ten clients, then restarts the API. It reports nearest-rank p50, p95, p99 and maximum milliseconds from the server's pre-save createdAt to client receipt and JSON parsing. This includes the write and uses a shared machine clock. It excludes browser rendering and public network delays. server/test/hub.test.js covers validation, replay overlap, heartbeats and backpressure without MongoDB.
-
-## Phase 4 in GitHub Codespaces
-
-Use Node 24, npm 11 and Docker. From a clean checkout before merge, fetch and switch to the review branch. After merge use updated main instead. Run in Bash from the repository root.
-
-```bash
-git fetch origin
-git switch phase-4-auth-rbac
-npm ci
-docker start krik-phase1 || docker run -d --name krik-phase1 -p 127.0.0.1:27017:27017 mongo:8
-cp -n .env.example .env
-chmod 600 .env
-if ! grep -q '^JWT_SECRET=.' .env; then
-  sed -i '/^JWT_SECRET=$/d' .env
-  printf '\nJWT_SECRET=%s\n' "$(openssl rand -hex 32)" >> .env
-fi
-export MONGODB_URI=mongodb://127.0.0.1:27017/krikbuzz
-export CLIENT_ORIGIN="https://${CODESPACE_NAME}-5173.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}"
-npm run dev:server
-```
-
-In a second root terminal run the following and open port 5173 from the Ports panel. Keep ports private. The API and MongoDB need no browser forwarding.
-
-```bash
-export __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS="${CODESPACE_NAME}-5173.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}"
-npm run dev -w client -- --host 0.0.0.0 --port 5173
-```
-
-Use the actual HTTPS origin without a trailing slash if Codespaces shows a different address. The example uses local MongoDB. If using an existing database, set MONGODB_URI consistently for the server and admin command. JWT_SECRET must be random, private and at least 32 characters. Production requires it. Development without it permits viewing but account operations return 503. Keep the secret stable across restarts. Rotation invalidates existing sessions.
 
 ### Create a new administrator
 
