@@ -1,12 +1,14 @@
+import { registerAuth } from './auth.js'
 import express from 'express'
 import cors from 'cors'
 
-export function createApp(config, store) {
+export function createApp(config, store, simulator) {
   const app = express()
   app.disable('x-powered-by')
   app.use(cors({ origin: [config.CLIENT_ORIGIN] }))
   app.use(express.json({ limit: '32kb' }))
   app.get('/api/health', (_req, res) => res.json({ status: 'ok' }))
+  registerAuth(app, store && config.JWT_SECRET, simulator)
   app.use('/api/matches', (_req, res, next) => {
     if (!store) return res.status(503).json({ error: 'Database unavailable' })
     next()
