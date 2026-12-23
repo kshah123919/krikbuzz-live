@@ -1,4 +1,4 @@
-import { Account, AuthPage } from './Account'
+import { Account, AuthPage, Landing } from './Account'
 import { Card } from '@/components/ui/card'
 import { useMatch, type Ball } from './useMatch'
 
@@ -28,6 +28,7 @@ function Feed({ balls }: { balls: Ball[] }) {
 }
 
 export function App({ path = globalThis.location?.pathname } = {}) {
+  if (path === '/') return <Landing />
   if (path === '/login' || path === '/signup') return <AuthPage signup={path === '/signup'} />
   return <Dashboard />
 }
