@@ -56,7 +56,10 @@ export function attachHub(server, store, origin, heartbeatMs = 30000) {
 
   function upgrade(req, socket, head) {
     const reject = () => socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n')
-    if (req.headers.origin !== undefined && req.headers.origin !== origin) return reject()
+    if (req.headers.origin !== undefined && req.headers.origin !== origin) {
+      console.warn('WebSocket origin mismatch. Expected', origin)
+      return reject()
+    }
     if (!req.url.startsWith('/ws?')) return reject()
     const params = new URLSearchParams(req.url.slice(4))
     const id = params.get('matchId')

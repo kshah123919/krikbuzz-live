@@ -17,8 +17,8 @@ test.each(['/login', '/signup'])('%s renders a standalone form without the match
   expect(html).not.toMatch(/<dialog|Loading match centre|Ball by ball|Connecting/)
 })
 
-test('root waits for session routing without mounting the scoreboard', () => {
-  const html = renderToStaticMarkup(<App path="/" />)
+test.each(['/', '/index.html', '/unknown'])('%s checks the session before mounting any scoreboard', path => {
+  const html = renderToStaticMarkup(<App path={path} />)
   expect(html).toContain('Opening Krikbuzz Live')
   expect(html).not.toContain('Loading match centre')
 })

@@ -28,6 +28,8 @@ else
   fi
 fi
 
+echo "Preview checkout: ${branch:-detached} @ $(git rev-parse --short HEAD)"
+
 stamp=node_modules/.krikbuzz-install
 fingerprint=$(sha256sum package-lock.json package.json client/package.json server/package.json
               node --version
