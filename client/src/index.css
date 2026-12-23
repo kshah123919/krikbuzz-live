@@ -26,3 +26,14 @@
   * { @apply border-border; }
   body { @apply bg-background text-foreground; }
 }
+
+@layer base {
+  body { font-variant-numeric: tabular-nums; }
+  h2, caption { @apply text-left text-xl font-bold tracking-tight; }
+  caption { @apply pb-3; }
+  table { @apply w-full text-right text-sm; }
+  th, td { @apply border-b py-3; }
+  th:first-child { @apply text-left; }
+  thead { @apply text-slate-600; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-teal-700; }
+}
