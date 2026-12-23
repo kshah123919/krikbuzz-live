@@ -35,6 +35,7 @@ fingerprint=$(sha256sum package-lock.json package.json client/package.json serve
 if [[ ! -f "$stamp" || "$(cat "$stamp")" != "$fingerprint" ]] ||
    ! npm ls --all --silent >/dev/null 2>&1; then
   npm ci --include=dev --no-fund
+  mkdir -p node_modules
   printf '%s\n' "$fingerprint" > "$stamp"
 else
   echo "Dependencies up to date."

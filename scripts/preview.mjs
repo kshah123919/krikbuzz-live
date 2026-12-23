@@ -1,3 +1,4 @@
+import { localMongo } from './mongo.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { appendFileSync, chmodSync, existsSync, lstatSync, readFileSync } from 'node:fs'
@@ -24,24 +25,6 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => s
 
 function docker(...args) {
   return execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim()
-}
-
-function localMongo() {
-  const names = docker('ps', '-a', '--format', '{{.Names}}').split('\n')
-  let name = 'krikbuzz-mongo'
-  if (!names.includes(name) && names.includes('krik-phase1')) {
-    name = 'krik-phase1'
-    console.log('Reusing legacy krik-phase1 to keep existing data.')
-  }
-  if (!names.includes(name)) {
-    docker('run', '-d', '--name', name, '-p', '127.0.0.1:27017:27017',
-      '-v', 'krikbuzz-mongo-data:/data/db', 'mongo:8')
-  } else if (docker('inspect', '-f', '{{.State.Running}}', name) !== 'true') {
-    docker('start', name)
-  }
-  const mapping = docker('port', name, '27017/tcp').match(/^(?:127\.0\.0\.1|0\.0\.0\.0):(\d+)$/m)
-  if (!mapping) throw new Error('MongoDB needs a published local port. Existing data was left intact.')
-  return 'mongodb://127.0.0.1:' + mapping[1] + '/krikbuzz'
 }
 
 async function waitForMongo(port) {
@@ -81,7 +64,7 @@ async function configuration() {
   }
   env.MONGODB_URI ||= file.MONGODB_URI
   if (!env.MONGODB_URI || /^mongodb:\/\/(127\.0\.0\.1|localhost):27017(\/|$)/.test(env.MONGODB_URI)) {
-    const local = localMongo()
+    const local = localMongo(docker)
     if (env.MONGODB_URI && new URL(local).port !== '27017') {
       throw new Error('The existing MongoDB container port differs from MONGODB_URI. Check the mapping.')
     }
