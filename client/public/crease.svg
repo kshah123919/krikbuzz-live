@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 360">
+  <defs>
+    <radialGradient id="leather" cx=".32" cy=".25" r=".78">
+      <stop stop-color="#ff8660"/><stop offset=".6" stop-color="#f74742"/><stop offset="1" stop-color="#991d35"/>
+    </radialGradient>
+  </defs>
+  <g transform="rotate(-12 250 180)">
+    <g fill="none" stroke="#55af93" opacity=".55">
+      <ellipse cx="250" cy="184" rx="228" ry="143"/>
+      <ellipse cx="250" cy="184" rx="200" ry="125" stroke-dasharray="6 6"/>
+      <rect x="115" y="108" width="270" height="152" rx="76"/>
+    </g>
+    <path fill="#19715b" d="M105 139H395V229H105Z"/>
+    <path stroke="#b7eecd" fill="none" d="M128 130V238M372 130V238M150 122V246M350 122V246"/>
+  </g>
+  <g transform="translate(315 22) rotate(36)">
+    <rect x="-11" width="22" height="132" rx="9" fill="#bcf87c"/>
+    <path stroke="#44835c" stroke-width="20" stroke-dasharray="2 5" d="M0 10V105"/>
+    <path fill="#f3bd78" d="M-11 102L-36 125V321Q0 333 36 321V125L11 102Z"/>
+    <path fill="#ffe6b8" d="M-11 102L-36 125V315Q-4 325 29 315V125L11 102Z"/>
+    <path fill="#08584d" d="M-36 152L29 128V192L-36 216Z"/>
+    <path fill="#bcf87c" d="M-36 203L29 179V187L-36 211Z"/>
+  </g>
+  <circle cx="354" cy="255" r="56" fill="#062e2b"/>
+  <circle cx="350" cy="246" r="56" fill="url(#leather)"/>
+  <path fill="none" stroke="#fff3d3" stroke-width="3" stroke-dasharray="5 3" d="M309 209Q362 230 385 289M314 204Q367 225 390 284"/>
+</svg>

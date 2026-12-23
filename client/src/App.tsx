@@ -1,4 +1,4 @@
-import { Account } from './Account'
+import { Account, AuthPage } from './Account'
 import { Card } from '@/components/ui/card'
 import { useMatch, type Ball } from './useMatch'
 
@@ -27,7 +27,12 @@ function Feed({ balls }: { balls: Ball[] }) {
   </Card>
 }
 
-export function App() {
+export function App({ path = globalThis.location?.pathname } = {}) {
+  if (path === '/login' || path === '/signup') return <AuthPage signup={path === '/signup'} />
+  return <Dashboard />
+}
+
+function Dashboard() {
   const { status, match, balls, error, reload } = useMatch('demo')
   const score = match?.innings.at(-1)
   const recent = balls.filter(b => b.cycle === match?.cycle && b.innings === match.innings.length).slice(0, 6).reverse()
