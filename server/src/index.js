@@ -1,3 +1,4 @@
+import { User } from './user.js'
 import { attachHub } from './hub.js'
 import * as store from './store.js'
 import { createSimulator } from './simulator.js'
@@ -10,10 +11,12 @@ let simulator, hub
 if (config.MONGODB_URI) {
   try {
     await mongoose.connect(config.MONGODB_URI, { serverSelectionTimeoutMS: 5000 })
+    await User.init()
     const match = await store.ensureDemo()
     simulator = createSimulator(async () => {
       const event = await store.appendDelivery(match)
       hub.publish(event)
+      return event
     })
     console.log('MongoDB connected')
   } catch {
@@ -24,7 +27,7 @@ if (config.MONGODB_URI) {
   console.warn('MongoDB disabled for local health checks')
 }
 
-const server = createApp(config, simulator ? store : undefined).listen(config.PORT, error => {
+const server = createApp(config, simulator ? store : undefined, simulator).listen(config.PORT, error => {
   if (error) throw error
   simulator?.start()
   console.log('API listening on port', config.PORT)

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
@@ -45,5 +46,6 @@ test('rejects invalid settings and requires MongoDB in production', () => {
     assert.throws(() => readConfig(env), /Invalid configuration/)
   }
   const uri = 'mongodb://127.0.0.1/krikbuzz'
-  assert.equal(readConfig({ NODE_ENV: 'production', MONGODB_URI: uri }).MONGODB_URI, uri)
+  assert.throws(() => readConfig({ NODE_ENV: 'production', MONGODB_URI: uri }), /JWT_SECRET/)
+  assert.equal(readConfig({ NODE_ENV: 'production', JWT_SECRET: randomBytes(32).toString('hex'), MONGODB_URI: uri }).MONGODB_URI, uri)
 })

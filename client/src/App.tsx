@@ -1,3 +1,4 @@
+import { Account } from './Account'
 import { Card } from '@/components/ui/card'
 import { useMatch, type Ball } from './useMatch'
 
@@ -31,9 +32,10 @@ export function App() {
   const score = match?.innings.at(-1)
   const recent = balls.filter(b => b.cycle === match?.cycle && b.innings === match.innings.length).slice(0, 6).reverse()
   return <main className="mx-auto max-w-5xl px-4 pb-12 sm:px-8">
-    <header className="flex items-center justify-between py-6">
+    <header className="flex flex-wrap items-center gap-3 py-5">
       <h1 className="text-2xl font-black tracking-tight">Krikbuzz Live</h1>
-      <span role="status" className={'rounded-full px-3 py-1 text-sm font-bold ' + (status === 'Live' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900')}>● {status}</span>
+      <span role="status" className={'mr-auto rounded-full px-3 py-1 text-sm font-bold ' + (status === 'Live' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900')}>● {status}</span>
+      <Account />
     </header>
     {(error || status === 'Disconnected') && <p role="alert" className="mb-4">
       {error || 'Showing last known score.'} <button className="cursor-pointer underline" onClick={reload}>Retry now</button>
