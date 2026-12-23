@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Solo India AI Open Round 2 entry. Phase 2 adds a persistent T20 simulator and match APIs to the development shell. See [requirements](REQUIREMENTS.md), [delivery order](PLAN.md), [architecture](ARCHITECTURE.md) and [contributor guidance](AGENTS.md).
+Solo India AI Open Round 2 entry. Phase 3 streams the persistent T20 demo to a responsive match centre. See [requirements](REQUIREMENTS.md), [delivery order](PLAN.md), [architecture](ARCHITECTURE.md) and [contributor guidance](AGENTS.md).
 
 ## Run from the repository root
 
@@ -34,7 +34,7 @@ JWT_SECRET, AI_PROVIDER, GEMINI_API_KEY and GROQ_API_KEY are unused placeholders
 
 ## Client files and direct dependencies
 
-- index.html supplies the browser entry point. src/main.tsx mounts React using react-dom. src/App.tsx renders the shell.
+- index.html supplies the browser entry point. src/main.tsx mounts React using react-dom. src/App.tsx renders the scorecard and delivery feed.
 - vite.config.ts registers Vite, @vitejs/plugin-react for JSX and refresh, and @tailwindcss/vite for tailwindcss compilation. src/index.css defines styles and color tokens.
 - tsconfig.json enables strict TypeScript and mirrors Vite's @ alias. typescript runs the compiler. @types/react, @types/react-dom and @types/node describe the UI, renderer and Node configuration APIs.
 - components.json configures shadcn/ui for Vite and Tailwind v4. src/components/ui/card.tsx is a local adaptation of the shadcn Card. No runtime shadcn package is required. src/lib/utils.ts combines conditional classes with clsx and resolves conflicts with tailwind-merge.
@@ -47,12 +47,18 @@ JWT_SECRET, AI_PROVIDER, GEMINI_API_KEY and GROQ_API_KEY are unused placeholders
 - src/app.js configures express routing, cors origin permissions, JSON parsing, health and error responses.
 - test/app.test.js uses built-in Node tests, assertions and fetch for configuration and HTTP contracts. The MongoDB integration group below requires a test server.
 
-## Phase 2 demo
+## Live demo
 
-Start MongoDB as above. Set MONGODB_URI=mongodb://127.0.0.1:27017/krikbuzz in the root .env and run `npm run dev:server`. Without a URI the local health route still works and match routes return 503. The frontend remains a shell.
+Start MongoDB as above. Set MONGODB_URI=mongodb://127.0.0.1:27017/krikbuzz in the root .env and run `npm run dev:server`. Without a URI the local health route still works and match routes return 503. Start `npm run dev:client` in another terminal and open http://localhost:5173. Vite proxies /api and /ws to localhost:3000. Use the matching CLIENT_ORIGIN.
 
 - `curl -fsS http://localhost:3000/api/matches` returns `{"matches":[...]}`. Find id demo and read seq, cycle, status, target, result and innings. The last innings contains the current scorecard.
 - `curl -fsS 'http://localhost:3000/api/matches/demo/balls?since=10'` returns `{"balls":[...]}` with every sequence above 10 in order. An omitted cursor starts at zero. Invalid cursors return 400 and unknown matches return 404. Save the last seq to avoid repeatedly downloading the full history.
-- Run `TEST_MONGODB_URI=mongodb://127.0.0.1:27017 npm test` from the root against a local test instance. The integration group creates and drops a random test database and needs permission to change its collection validator. Without the variable the group skips. Run `npm run build` separately.
+- Run `TEST_MONGODB_URI=mongodb://127.0.0.1:27017 npm test` from the root against a local test instance. The integration group creates and drops a random test database and needs permission to change its collection validator. Without the variable the database tests skip. Run `npm run build` separately.
 
 See the [walkthrough](ARCHITECTURE.md) for scoring examples, module responsibilities and recovery.
+
+### Live transport
+
+The server uses ws on the existing Express HTTP listener. Connect with `/ws?matchId=demo&since=0` for full replay. A ball frame contains type "ball", matchId, seq, the delivery fields and state (the scorecard after that ball). Reuse the last contiguous seq on reconnect. In production, forward both /api and WebSocket upgrades on /ws from the frontend host to the same API instance. Use HTTPS and WSS and set CLIENT_ORIGIN to the exact public frontend origin.
+
+The MongoDB test command above also runs server/test/live.test.js. Use a single-host local test URI. The test starts a separate Node process with a random database and port, replays 33 seeded deliveries, measures five live deliveries at 50 clients, reconnects ten clients, then restarts the API. It reports nearest-rank p50, p95, p99 and maximum milliseconds from the server's pre-save createdAt to client receipt and JSON parsing. This includes the write and uses a shared machine clock. It excludes browser rendering and public network delays. server/test/hub.test.js covers validation, replay overlap, heartbeats and backpressure without MongoDB.

@@ -2,7 +2,7 @@
 
 ## Runtime
 
-One npm workspace root manages a React SPA and one Node.js modular monolith. Vite compiles TypeScript and Tailwind for the browser. The client currently renders a static development shell.
+One npm workspace root manages a React SPA and one Node.js modular monolith. Vite compiles TypeScript and Tailwind for the browser. The client renders the latest scorecard and recent deliveries.
 
 Node loads root environment settings before Express starts. Zod validates the port, HTTP origin, mode and MongoDB URI format. When configured, Mongoose connects before the listener opens. Connection failure stops startup. Production requires a URI. Local health-only development can omit it. Health indicates HTTP liveness and does not query the database.
 
@@ -10,8 +10,7 @@ Express allows browser access from the configured origin, limits JSON bodies to 
 
 ## Approved boundaries for later phases
 
-- Keep HTTP and native WebSocket (ws) handling in the same server. Authenticate with JWT and bcrypt.
-- Buffer incoming events during ordered replay and discard duplicates before switching to live delivery.
+- Authenticate with JWT and bcrypt.
 - Enforce prediction uniqueness and over locks on the server. Make settlement idempotent.
 - Select Gemini or Groq through server configuration. Generate commentary asynchronously. Compute statistics including top scorer deterministically in MongoDB and refuse unsupported questions.
 
@@ -37,3 +36,21 @@ Express allows browser access from the configured origin, limits JSON bodies to 
 A rejected insert leaves the previous score intact. After a lost acknowledgement or process restart, reading the latest persisted snapshot resolves whether the write occurred. A cycle resets the scoreboard while seq continues from the previous Ball. Never derive seq from legal deliveries because extras also need unique positions.
 
 Run one simulator process per database. The index prevents duplicate sequences but does not elect a leader across servers. Keeping a scorecard per ball trades extra disk space for atomic writes on standalone MongoDB and fast recovery. At full cadence the demo adds 34,560 documents per day. History is unbounded and currently materialized in memory per request. Use incremental cursors and monitor storage before deployment.
+
+## Phase 3 walkthrough
+
+### How a returning fan catches up
+
+The browser gets a scorecard at sequence 80 and requests the last 24 deliveries for context. It discards history beyond 80 so the WebSocket alone advances the score. Even if ball 81 arrives while REST is loading, subscribing with since=80 retrieves it. Reconnects reuse the in-memory cursor. A page refresh takes a new snapshot.
+
+1. hub.js checks the route, ID format, safe nonnegative integer cursor and any supplied Origin before upgrading. Browser origins must match CLIENT_ORIGIN. Clients without Origin can connect for native testing. Unknown matches and future cursors close with code 1008.
+2. subscribe registers the socket in replay mode **before** querying MongoDB. Suppose the last committed sequence is now 85. That fixed upper bound prevents replay from chasing a moving target.
+3. replayBatch reads at most 32 committed documents at a time, in ascending order, through 85. Live broadcasts arriving meanwhile enter a per-client queue. If 85 was also queued, send skips it because the cursor has reached 85.
+4. The hub drains the queue and switches to live delivery without awaiting anything between those steps. JavaScript cannot interleave another broadcast in that section. Only the matching subscribers receive a saved ball.
+5. useMatch keeps its cursor outside React's render cycle. With cursor 85, it ignores 85, applies 86 and reconnects from 85 if 87 arrives first. Each accepted event replaces the scorecard and prepends one feed row. React retains only 24 rows. Reconnect delays start between 250 and 500 ms, double with jitter and cap at 30 seconds. The Live badge indicates an open connection, including during replay.
+
+### Failure limits
+
+A 30-second ping interval removes sockets that miss a pong by the next check. The server terminates a connection with a sequence gap, more than 512 KiB queued for transport, or a replay queue that would exceed 128 balls. The returning browser recovers from its own applied cursor. The simulator awaits the journaled insert before publishing. A crash between save and publish is covered by replay after restart.
+
+This is one in-process hub. At high fan counts, per-client JSON serialization, repeated full scorecards and network bandwidth can dominate. Measure those costs before scaling. A second server would need shared event distribution and simulator coordination.
