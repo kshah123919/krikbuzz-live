@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Solo India AI Open Round 2 entry. Phase 3 streams the persistent T20 demo to a responsive match centre. See [requirements](REQUIREMENTS.md), [delivery order](PLAN.md), [architecture](ARCHITECTURE.md) and [contributor guidance](AGENTS.md).
+Solo India AI Open Round 2 entry. Phase 4 adds fan accounts and server-enforced admin simulation. Live viewing stays public. See [requirements](REQUIREMENTS.md), [delivery order](PLAN.md), [architecture](ARCHITECTURE.md) and [contributor guidance](AGENTS.md).
 
 ## Run from the repository root
 
@@ -25,12 +25,12 @@ The initial `npm install` resolved the manifests and generated package-lock.json
 
 ```sh
 docker run -d --name krik-phase1 -p 127.0.0.1:27017:27017 mongo:8
-MONGODB_URI=mongodb://127.0.0.1:27017/krikbuzz NODE_ENV=production PORT=3001 npm start
+JWT_SECRET=$(openssl rand -hex 32) MONGODB_URI=mongodb://127.0.0.1:27017/krikbuzz NODE_ENV=production PORT=3001 npm start
 ```
 
 The first command creates a local MongoDB container. For an existing stopped container use `docker start krik-phase1`. The second starts a separate API after connecting. Run only one simulator per database. Check for the connection message and request health on port 3001. Stop MongoDB with `docker stop krik-phase1` after stopping that API.
 
-JWT_SECRET, AI_PROVIDER, GEMINI_API_KEY and GROQ_API_KEY are unused placeholders. Keep credentials in local .env or a deployment secret store. .gitignore excludes local environment files, keys, database files, dependencies and builds.
+AI_PROVIDER, GEMINI_API_KEY and GROQ_API_KEY are unused placeholders. Keep credentials in local .env or a deployment secret store. .gitignore excludes local environment files, keys, database files, dependencies and builds.
 
 ## Client files and direct dependencies
 
@@ -62,3 +62,50 @@ See the [walkthrough](ARCHITECTURE.md) for scoring examples, module responsibili
 The server uses ws on the existing Express HTTP listener. Connect with `/ws?matchId=demo&since=0` for full replay. A ball frame contains type "ball", matchId, seq, the delivery fields and state (the scorecard after that ball). Reuse the last contiguous seq on reconnect. In production, forward both /api and WebSocket upgrades on /ws from the frontend host to the same API instance. Use HTTPS and WSS and set CLIENT_ORIGIN to the exact public frontend origin.
 
 The MongoDB test command above also runs server/test/live.test.js. Use a single-host local test URI. The test starts a separate Node process with a random database and port, replays 33 seeded deliveries, measures five live deliveries at 50 clients, reconnects ten clients, then restarts the API. It reports nearest-rank p50, p95, p99 and maximum milliseconds from the server's pre-save createdAt to client receipt and JSON parsing. This includes the write and uses a shared machine clock. It excludes browser rendering and public network delays. server/test/hub.test.js covers validation, replay overlap, heartbeats and backpressure without MongoDB.
+
+## Phase 4 in GitHub Codespaces
+
+Use Node 24, npm 11 and Docker. From a clean checkout before merge, fetch and switch to the review branch. After merge use updated main instead. Run in Bash from the repository root.
+
+```bash
+git fetch origin
+git switch phase-4-auth-rbac
+npm ci
+docker start krik-phase1 || docker run -d --name krik-phase1 -p 127.0.0.1:27017:27017 mongo:8
+cp -n .env.example .env
+chmod 600 .env
+if ! grep -q '^JWT_SECRET=.' .env; then
+  sed -i '/^JWT_SECRET=$/d' .env
+  printf '\nJWT_SECRET=%s\n' "$(openssl rand -hex 32)" >> .env
+fi
+export MONGODB_URI=mongodb://127.0.0.1:27017/krikbuzz
+export CLIENT_ORIGIN="https://${CODESPACE_NAME}-5173.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}"
+npm run dev:server
+```
+
+In a second root terminal run the following and open port 5173 from the Ports panel. Keep ports private. The API and MongoDB need no browser forwarding.
+
+```bash
+export __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS="${CODESPACE_NAME}-5173.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}"
+npm run dev -w client -- --host 0.0.0.0 --port 5173
+```
+
+Use the actual HTTPS origin without a trailing slash if Codespaces shows a different address. The example uses local MongoDB. If using an existing database, set MONGODB_URI consistently for the server and admin command. JWT_SECRET must be random, private and at least 32 characters. Production requires it. Development without it permits viewing but account operations return 503. Keep the secret stable across restarts. Rotation invalidates existing sessions.
+
+### Create a new administrator
+
+Only a trusted operator with database access should run this from the root. Use a fresh, operator-controlled email. The CLI refuses existing accounts. Passwords require at least eight characters and at most 72 UTF-8 bytes. Use a password manager.
+
+```bash
+export MONGODB_URI=mongodb://127.0.0.1:27017/krikbuzz
+read -r -p 'Admin name: ' admin_name
+read -r -p 'Admin email: ' admin_email
+read -r -s -p 'Admin password: ' admin_password
+printf '\n'
+printf '%s' "$admin_password" | node --env-file-if-exists=.env server/src/create-admin.js "$admin_name" "$admin_email"
+unset admin_password
+```
+
+POST /api/auth/signup with name, email and password returns 201. POST /api/auth/login with email and password returns 200. Both return `{ "token": "...", "user": { "id": "...", "name": "...", "email": "...", "role": "fan" } }` for a fan. Use `Authorization: Bearer <token>` on GET /api/auth/me and POST /api/matches/demo/simulate. The latter adds one delivery and returns its seq. An overlapping tick returns 409. No admin control appears on the scoreboard.
+
+Run `TEST_MONGODB_URI=mongodb://127.0.0.1:27017 npm test` against local MongoDB to include the account, persistence and live suites. Run `npm run build` for TypeScript, Vite and Node syntax checks.

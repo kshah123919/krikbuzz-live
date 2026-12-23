@@ -10,7 +10,6 @@ Express allows browser access from the configured origin, limits JSON bodies to 
 
 ## Approved boundaries for later phases
 
-- Authenticate with JWT and bcrypt.
 - Enforce prediction uniqueness and over locks on the server. Make settlement idempotent.
 - Select Gemini or Groq through server configuration. Generate commentary asynchronously. Compute statistics including top scorer deterministically in MongoDB and refuse unsupported questions.
 
@@ -54,3 +53,11 @@ The browser gets a scorecard at sequence 80 and requests the last 24 deliveries 
 A 30-second ping interval removes sockets that miss a pong by the next check. The server terminates a connection with a sequence gap, more than 512 KiB queued for transport, or a replay queue that would exceed 128 balls. The returning browser recovers from its own applied cursor. The simulator awaits the journaled insert before publishing. A crash between save and publish is covered by replay after restart.
 
 This is one in-process hub. At high fan counts, per-client JSON serialization, repeated full scorecards and network bandwidth can dominate. Measure those costs before scaling. A second server would need shared event distribution and simulator coordination.
+
+## Phase 4 walkthrough
+
+1. Account.tsx uses a native modal dialog and labelled inputs. Signup and login share one form. Watching the match requires no account.
+2. user.js uses Zod to trim names, normalize email case and reject invalid passwords before bcrypt. The byte limit prevents bcrypt truncation. Signup ignores unknown fields, including role. MongoDB's unique index resolves concurrent signups. Duplicate email returns 409, which reveals registration status. Password hashes are excluded from normal queries. Responses explicitly select only public profile fields.
+3. auth.js compares bcrypt hashes at cost 12, including a dummy comparison for an unknown email. Login failures share one message. express-rate-limit allows 15 combined login and signup requests per minute per connecting IP. The counter is process-local and a proxy may group users together. Review trusted proxy topology before deployment.
+4. jsonwebtoken signs an HS256 token with subject, issuer and one-hour expiry. authenticate verifies those constraints and loads the current database user. Missing or invalid credentials and deleted users return 401. requireRole checks the current database role and returns 403 for fans. Reuse authenticate for future protected endpoints. An admin calls the same guarded simulator tick as the timer, so persistence still precedes broadcast.
+5. sessionStorage keeps the bearer token across refreshes in the tab. GET /api/auth/me restores the profile. The UI only reads expiry for display cleanup. An injected script could read this token, so avoid untrusted HTML and use HTTPS. Logout clears local state. A copied token remains valid until expiration unless the account is removed or the secret rotates. There are no refresh tokens.
