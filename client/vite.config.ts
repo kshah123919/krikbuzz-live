@@ -12,9 +12,10 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     allowedHosts: forwardedHost ? [forwardedHost] : [],
+    hmr: forwardedHost ? { protocol: 'wss', host: forwardedHost, clientPort: 443 } : undefined,
     proxy: {
-      '/api': 'http://localhost:3000',
-      '/ws': { target: 'ws://localhost:3000', ws: true }
+      '/api': 'http://127.0.0.1:3000',
+      '/ws': { target: 'ws://127.0.0.1:3000', ws: true }
     }
   },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } }

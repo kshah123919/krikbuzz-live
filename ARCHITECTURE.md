@@ -46,7 +46,7 @@ The browser gets a scorecard at sequence 80 and requests the last 24 deliveries 
 2. subscribe registers the socket in replay mode **before** querying MongoDB. Suppose the last committed sequence is now 85. That fixed upper bound prevents replay from chasing a moving target.
 3. replayBatch reads at most 32 committed documents at a time, in ascending order, through 85. Live broadcasts arriving meanwhile enter a per-client queue. If 85 was also queued, send skips it because the cursor has reached 85.
 4. The hub drains the queue and switches to live delivery without awaiting anything between those steps. JavaScript cannot interleave another broadcast in that section. Only the matching subscribers receive a saved ball.
-5. useMatch keeps its cursor outside React's render cycle. With cursor 85, it ignores 85, applies 86 and reconnects from 85 if 87 arrives first. Each accepted event replaces the scorecard and prepends one feed row. React retains only 24 rows. Reconnect delays start between 250 and 500 ms, double with jitter and cap at 30 seconds. The Live badge indicates an open connection, including during replay.
+5. useMatch keeps its cursor outside React's render cycle. With cursor 85, it ignores 85, applies 86 and reconnects from 85 if 87 arrives first. Each accepted event replaces the scorecard and prepends one feed row. React retains only 24 rows. Reconnect delays start between 250 and 500 ms, double with jitter and cap at 30 seconds. The Live badge requires an applied WebSocket delivery. While reconnecting, the browser can use HTTP updates and displays the transport explicitly.
 
 ### Failure limits
 

@@ -29,6 +29,8 @@ export function useMatch(id: string) {
     const abort = new AbortController()
     let socket: WebSocket | undefined
     let timer: number
+    let watchdog: number
+    let polling = false
     let cursor = 0
     let attempts = 0
     let initialized = false
@@ -39,16 +41,51 @@ export function useMatch(id: string) {
 
     function reconnect() {
       if (abort.signal.aborted) return
-      setStatus(navigator.onLine && attempts < 5 ? 'Reconnecting' : 'Disconnected')
+      clearTimeout(watchdog)
+      if (!polling || !navigator.onLine) setStatus(navigator.onLine && attempts < 5 ? 'Reconnecting' : 'Disconnected')
+      if (initialized) refresh()
       const delay = Math.min(30000, 500 * 2 ** attempts++) * (0.5 + Math.random() / 2)
       timer = window.setTimeout(connect, delay)
     }
 
     async function json(path: string) {
-      const response = await fetch(path, { signal: abort.signal, cache: 'no-store' })
+      const response = await fetch(path, { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(8000)]), cache: 'no-store' })
       if (!response.ok) throw new Error('Match service unavailable')
       return response.json()
     }
+
+    // Keep the scoreboard current if a forwarding service blocks the upgrade.
+    // A returning WebSocket owns the cursor as soon as it delivers a new ball.
+    let refreshing = false
+    async function refresh() {
+      if (refreshing || abort.signal.aborted) return
+      refreshing = true
+      const since = cursor
+      try {
+        const { matches } = await json('/api/matches')
+        const snapshot: Match = matches.find((m: Match) => m.id === id)
+        if (!snapshot || snapshot.seq < since) throw new Error('Invalid snapshot')
+        const { balls }: { balls: Ball[] } = await json('/api/matches/' + id + '/balls?since=' + since)
+        if (abort.signal.aborted || cursor !== since) return
+        const missed = balls.filter(b => b.seq <= snapshot.seq)
+        if (missed.length !== snapshot.seq - since || missed.some((b, i) => b.seq !== since + i + 1)) {
+          throw new Error('Incomplete history')
+        }
+        cursor = snapshot.seq
+        setMatch(snapshot)
+        setBalls(old => [...missed.reverse(), ...old].slice(0, 24))
+        setStatus('Updating via HTTP')
+        polling = true
+      } catch {
+        if (!abort.signal.aborted && cursor === since) setStatus('Disconnected')
+      } finally {
+        refreshing = false
+      }
+    }
+
+    const fallback = window.setInterval(() => {
+      if (polling) refresh()
+    }, 2500)
 
     async function connect() {
       try {
@@ -67,8 +104,16 @@ export function useMatch(id: string) {
         const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
         const ws = new WebSocket(protocol + '//' + location.host + '/ws?matchId=' + id + '&since=' + cursor)
         socket = ws
-        ws.onclose = reconnect
-        ws.onopen = () => setStatus('Live')
+        function watchDelivery() {
+          clearTimeout(watchdog)
+          watchdog = window.setTimeout(() => ws.close(), 12000)
+        }
+        watchDelivery()
+        ws.onclose = event => {
+          if (abort.signal.aborted) return
+          if (attempts === 0) console.warn('Match WebSocket closed', event.code, location.origin)
+          reconnect()
+        }
         ws.onmessage = event => {
           if (abort.signal.aborted || ws.readyState !== WebSocket.OPEN) return
           try {
@@ -78,6 +123,8 @@ export function useMatch(id: string) {
             if (action === 'duplicate') return
             if (action === 'gap' || !state?.innings?.length) return ws.close()
             cursor = ball.seq
+            watchDelivery()
+            polling = false
             attempts = 0
             setStatus('Live')
             setMatch(old => ({ ...old!, ...state, seq: ball.seq }))
@@ -97,6 +144,8 @@ export function useMatch(id: string) {
     return () => {
       abort.abort()
       clearTimeout(timer)
+      clearTimeout(watchdog)
+      clearInterval(fallback)
       socket?.close()
     }
   }, [id, retry])

@@ -1,3 +1,4 @@
+import WebSocket from 'ws'
 import { localMongo } from './mongo.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -94,6 +95,38 @@ async function ready(url, verify) {
   throw new Error('Timed out waiting for ' + url)
 }
 
+async function checkStream(origin) {
+  const { matches } = await (await fetch('http://127.0.0.1:5173/api/matches', {
+    signal: AbortSignal.timeout(5000)
+  })).json()
+  const { seq } = matches.find(match => match.id === 'demo')
+  await new Promise((resolve, reject) => {
+    const socket = new WebSocket('ws://127.0.0.1:5173/ws?matchId=demo&since=' + seq, {
+      origin, headers: { Host: new URL(origin).host }, handshakeTimeout: 5000
+    })
+    const timeout = setTimeout(() => socket.terminate(), 12000)
+    socket.on('error', reject)
+    socket.once('close', code => {
+      clearTimeout(timeout)
+      reject(new Error('WebSocket closed before a live delivery (code ' + code + ')'))
+    })
+    socket.once('message', data => {
+      try {
+        const event = JSON.parse(data)
+        if (event.type !== 'ball' || event.matchId !== 'demo' || event.seq !== seq + 1) {
+          throw new Error('Unexpected WebSocket delivery')
+        }
+        console.log('Vite → API WebSocket verified at sequence', event.seq)
+        resolve()
+      } catch (error) {
+        reject(error)
+      } finally {
+        socket.close()
+      }
+    })
+  })
+}
+
 async function start() {
   const config = await configuration()
   const host = new URL(config.CLIENT_ORIGIN).hostname
@@ -108,6 +141,9 @@ async function start() {
     { ...process.env, __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS: host })
   await ready('http://127.0.0.1:5173/', async res => (await res.text()).includes('Krikbuzz Live'))
   await ready('http://127.0.0.1:5173/api/matches', hasDemo)
+  if (stopping) return
+  console.log('Checking WebSocket with browser origin', config.CLIENT_ORIGIN)
+  await checkStream(config.CLIENT_ORIGIN)
   if (!stopping) console.log('\nKrikbuzz Live → ' + config.CLIENT_ORIGIN + '/\nCtrl+C stops both servers. MongoDB stays running.')
 }
 
