@@ -53,5 +53,16 @@ export async function appendDelivery(match, outcome = randomOutcome()) {
   const { ball, state } = deliver(match.teams, last.state, outcome)
   const event = { matchId: match._id, seq: last.seq + 1, ...ball }
   await new Ball({ ...event, state }).save({ w: 'majority', j: true })
-  return event
+  return { ...event, state }
+}
+
+export async function watermark(matchId) {
+  if (!await Match.exists({ _id: matchId })) return null
+  const last = await Ball.findOne({ matchId }).readConcern('majority').sort({ seq: -1 }).select('seq').lean()
+  return last?.seq ?? 0
+}
+
+export function replayBatch(matchId, since, through) {
+  return Ball.find({ matchId, seq: { $gt: since, $lte: through } })
+    .readConcern('majority').select('+state -_id').sort({ seq: 1 }).limit(32).lean()
 }
