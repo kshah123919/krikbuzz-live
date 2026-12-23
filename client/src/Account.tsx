@@ -4,11 +4,41 @@ type User = { id: string; name: string; email: string; role: 'admin' | 'fan' }
 const key = 'krikbuzz.session'
 const action = 'rounded-lg bg-primary px-4 py-2 text-white font-semibold hover:brightness-90 disabled:opacity-60'
 
+async function profile(token: string, signal: AbortSignal): Promise<User> {
+  const response = await fetch('/api/auth/me', {
+    headers: { Authorization: 'Bearer ' + token }, signal
+  })
+  if (!response.ok) throw new Error()
+  return (await response.json()).user
+}
+
+export function Landing() {
+  useEffect(() => {
+    const controller = new AbortController()
+    async function redirect() {
+      const token = sessionStorage.getItem(key)
+      let destination = '/login'
+      if (token) {
+        try {
+          await profile(token, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]))
+          destination = '/dashboard'
+        } catch {
+          // A rejected or unavailable session must never block guest access.
+        }
+      }
+      if (!controller.signal.aborted) window.location.replace(destination)
+    }
+    redirect()
+    return () => controller.abort()
+  }, [])
+  return <main role="status">Opening Krikbuzz Live…</main>
+}
+
 export function Account() {
   const [user, setUser] = useState<User>()
   const [notice, setNotice] = useState('')
 
-  function logout(message = '') {
+  function clearSession(message: string) {
     sessionStorage.removeItem(key)
     setUser(undefined)
     setNotice(message)
@@ -18,19 +48,15 @@ export function Account() {
     const token = sessionStorage.getItem(key)
     if (!token) return
     const controller = new AbortController()
-    async function restore() {
+    async function restore(token: string) {
       try {
-        const response = await fetch('/api/auth/me', {
-          headers: { Authorization: 'Bearer ' + token }, signal: controller.signal
-        })
-        if (!response.ok) throw new Error()
-        const data = await response.json()
-        if (!controller.signal.aborted && sessionStorage.getItem(key) === token) setUser(data.user)
+        const restored = await profile(token, controller.signal)
+        if (!controller.signal.aborted && sessionStorage.getItem(key) === token) setUser(restored)
       } catch {
-        if (!controller.signal.aborted && sessionStorage.getItem(key) === token) logout('Please log in again.')
+        if (!controller.signal.aborted && sessionStorage.getItem(key) === token) clearSession('Please log in again.')
       }
     }
-    restore()
+    restore(token)
     return () => controller.abort()
   }, [])
 
@@ -39,7 +65,7 @@ export function Account() {
     // The browser uses exp only to clear the display. The API verifies the token.
     const payload = sessionStorage.getItem(key)!.split('.')[1]
     const { exp } = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')))
-    const timer = window.setTimeout(() => logout('Session expired.'), exp * 1000 - Date.now())
+    const timer = window.setTimeout(() => clearSession('Session expired.'), exp * 1000 - Date.now())
     return () => clearTimeout(timer)
   }, [user])
 
@@ -47,7 +73,7 @@ export function Account() {
     {notice && <span role="status">{notice}</span>}
     {user ? <>
       <span className="break-all font-semibold">{user.name} · <span className="capitalize text-primary">{user.role}</span></span>
-      <button onClick={() => logout()} className="underline">Log out</button>
+      <button onClick={() => { clearSession(''); window.location.replace('/login') }} className="underline">Log out</button>
     </> : <>
       <a href="/login" className="font-semibold hover:underline">Log in</a>
       <a href="/signup" className={action}>Sign up</a>
@@ -81,7 +107,7 @@ export function AuthPage({ signup }: { signup: boolean }) {
       const data = await response.json()
       if (!response.ok) return setError(data.error || 'Please try again.')
       sessionStorage.setItem(key, data.token)
-      window.location.replace('/')
+      window.location.replace('/dashboard')
     } catch {
       setError('Could not sign in. Check your connection and try again.')
     } finally {
@@ -132,7 +158,7 @@ export function AuthPage({ signup }: { signup: boolean }) {
         <p className="mt-6 text-center text-sm">{signup ? 'Already registered?' : 'New to Krikbuzz Live?'}{' '}
           <a className="font-bold text-primary underline" href={signup ? '/login' : '/signup'}>{signup ? 'Log in' : 'Sign up'}</a>
         </p>
-        <a className="mt-8 block border-t pt-6 text-center text-sm font-semibold text-slate-600 hover:underline" href="/">Continue as guest <span aria-hidden="true">→</span></a>
+        <a className="mt-8 block border-t pt-6 text-center text-sm font-semibold text-slate-600 hover:underline" href="/dashboard">Continue as guest <span aria-hidden="true">→</span></a>
       </div>
     </section>
   </main>
