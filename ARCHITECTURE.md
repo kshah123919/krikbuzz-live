@@ -70,7 +70,15 @@ This is one in-process hub. At high fan counts, per-client JSON serialization, r
 
 ### Provider boundary
 
-ai.js selects a fixed Gemini or Groq HTTPS endpoint, keeps credentials in request headers, rejects redirects and gives each attempt eight seconds. At most six requests run concurrently. Interactive tasks can retry a 5xx once after 200 ms. A provider 429 starts a task-specific cooldown using Retry-After seconds or a 60-second default. A chat or Ask cooldown also pauses commentary. A commentary cooldown leaves both interactive tasks eligible. GPT-OSS uses low reasoning effort, a 1,024-token completion allowance and strict JSON Schema. All models pass through local Zod validation. Timeouts, malformed JSON, invalid schemas and exhaustion become sanitized unavailability. Request and reported token counters are process-local. See the README for daily cost planning.
+ai.js selects a fixed Gemini or Groq HTTPS endpoint, keeps credentials in request headers, rejects redirects and gives each attempt eight seconds. At most six requests run concurrently. Interactive tasks can retry a 5xx once after 200 ms. GPT-OSS uses low reasoning effort, a 1,024-token completion allowance and strict JSON Schema. All models pass through local Zod validation. Timeouts, malformed JSON, invalid schemas and exhaustion become sanitized unavailability. Request and reported token counters are process-local. See the README for daily cost planning.
+
+### Shared provider scheduler
+
+One scheduler in the API process serves moderation, Ask and both commentary workers. A bounded queue admits 64 jobs including six active requests. Interactive jobs go first, FIFO within a priority. Each provider tracks its own rolling minute, UTC day, background allowance and reset times. Background work can spend up to 80% of minute and 90% of daily capacity. All attempts also count against shared limits. No cluster coordination is implied. Other processes using the same key can still exhaust account quota.
+
+A 429 pauses that provider across tasks. Respect Retry-After seconds or HTTP date and the longer exhausted request or token reset. Parse compound duration and timestamp reset headers. If a limit is exhausted without timing information, wait 60 seconds. Remaining capacity at or below 10% of an advertised limit pauses background work. A single probe tests recovery after throttling. Queued jobs hold no network slot and wake on capacity, completion or deadline. Explicit fallback can dispatch while the primary lacks quota. The adapter switches credentials and payload format while retaining local validation. Malformed moderation, unsafe verdicts and authentication errors cannot cause a second opinion from another provider.
+
+Interactive operations have 26 seconds including waits, below the browser timeout. Commentary gets 90 seconds once claimed. Verification allows 90 seconds for either class. Three total attempts bound throttling retries across both providers. Exhaustion fails closed. The simulator publishes before enqueueing and never awaits provider work. Graceful shutdown leaves queued, unclaimed work in MongoDB and returns claims waiting on quota to pending. Counters and cooldowns are in memory. For multiple API instances use a shared rate limiter and provider budget ledger.
 
 ### Fan chat
 
@@ -83,7 +91,7 @@ ai.js selects a fixed Gemini or Groq HTTPS endpoint, keeps credentials in reques
 
 A Ball insert includes commentaryStatus pending when configured, otherwise unavailable. Immediately after publishing the committed ball, enqueue its matchId and seq. Two workers take up to 12 waiting jobs. Overflow becomes unavailable. A conditional MongoDB transition from pending to running claims each job. The existing unique (matchId, seq) identifies the line. A (matchId, commentaryStatus, seq descending) index supports startup recovery.
 
-Workers send the delivery, players, outcome, score, overs and match context. The model composes one line by combining a verified opening and ending. The model returns two short IDs. The server checks each against the allowed choices before rendering the corresponding fragments. This limits variety and avoids errors caused by punctuation differences. No model output means no generated line. There is no retry for a potentially paid commentary request. Startup resumes the newest 12 pending jobs and retires interrupted running claims as unavailable. A storage failure may leave work unresolved until restart.
+Workers send the delivery, players, outcome, score, overs and match context. The model composes one line by combining a verified opening and ending. The model returns two short IDs. The server checks each against the allowed choices before rendering the corresponding fragments. This limits variety and avoids errors caused by punctuation differences. No model output means no generated line. Only explicit 429 responses are retried for commentary. Ambiguous timeouts are never resubmitted. Startup resumes the newest 12 pending jobs and retires interrupted running claims as unavailable. A storage failure may leave work unresolved until restart.
 
 The existing match socket adds two event shapes.
 
