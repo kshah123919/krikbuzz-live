@@ -20,6 +20,7 @@ const ballSchema = new Schema({
   createdAt: { type: Date, default: Date.now }
 }, { versionKey: false, bufferCommands: false })
 ballSchema.index({ matchId: 1, seq: 1 }, { unique: true })
+ballSchema.index({ matchId: 1, cycle: 1, innings: 1, over: 1 })
 export const Ball = mongoose.model('Ball', ballSchema)
 
 export async function ensureDemo() {
@@ -47,7 +48,25 @@ export async function history(matchId, since) {
   return Ball.find({ matchId, seq: { $gt: since } }).readConcern('majority').select('-_id').sort({ seq: 1 }).lean()
 }
 
-export async function appendDelivery(match, outcome = randomOutcome()) {
+// One simulator process owns this match. Keep validation + insertion together
+// with respect to both scheduled and admin deliveries, even across awaits.
+const writes = new Map()
+export async function withMatchWrite(id, operation) {
+  const previous = writes.get(id) ?? Promise.resolve()
+  const current = previous.catch(() => {}).then(operation)
+  writes.set(id, current)
+  try {
+    return await current
+  } finally {
+    if (writes.get(id) === current) writes.delete(id)
+  }
+}
+
+export function appendDelivery(match, outcome = randomOutcome()) {
+  return withMatchWrite(match._id, () => persist(match, outcome))
+}
+
+async function persist(match, outcome) {
   // Re-read on every tick, including after a restart or an ambiguous write error.
   const last = await latest(match)
   const { ball, state } = deliver(match.teams, last.state, outcome)

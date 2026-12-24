@@ -1,3 +1,4 @@
+import { Prediction, settle } from './predictions.js'
 import { User } from './user.js'
 import { attachHub } from './hub.js'
 import * as store from './store.js'
@@ -7,15 +8,24 @@ import { createApp } from './app.js'
 import { readConfig } from './config.js'
 
 const config = readConfig(process.env)
-let simulator, hub
+let simulator, hub, settlement
+
+function scheduleSettlement() {
+  if (settlement) return
+  settlement = settle('demo').then(changed => {
+    if (changed) hub.leaderboardChanged('demo')
+  }).catch(() => console.error('Settlement failed. Retrying on next delivery.'))
+    .finally(() => { settlement = undefined })
+}
 if (config.MONGODB_URI) {
   try {
     await mongoose.connect(config.MONGODB_URI, { serverSelectionTimeoutMS: 5000 })
-    await User.init()
+    await Promise.all([User.init(), Prediction.init()])
     const match = await store.ensureDemo()
     simulator = createSimulator(async () => {
       const event = await store.appendDelivery(match)
       hub.publish(event)
+      scheduleSettlement()
       return event
     })
     console.log('MongoDB connected')
@@ -29,6 +39,7 @@ if (config.MONGODB_URI) {
 
 const server = createApp(config, simulator ? store : undefined, simulator).listen(config.PORT, error => {
   if (error) throw error
+  if (simulator) scheduleSettlement()
   simulator?.start()
   console.log('API listening on port', config.PORT)
 })
@@ -38,6 +49,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
     hub?.close()
     server.close()
     await simulator?.stop()
+    await settlement
     await mongoose.disconnect()
   })
 }

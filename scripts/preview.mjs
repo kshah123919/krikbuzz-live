@@ -110,9 +110,10 @@ async function checkStream(origin) {
       clearTimeout(timeout)
       reject(new Error('WebSocket closed before a live delivery (code ' + code + ')'))
     })
-    socket.once('message', data => {
+    socket.on('message', data => {
       try {
         const event = JSON.parse(data)
+        if (event.type === 'leaderboard') return
         if (event.type !== 'ball' || event.matchId !== 'demo' || event.seq !== seq + 1) {
           throw new Error('Unexpected WebSocket delivery')
         }
@@ -120,9 +121,8 @@ async function checkStream(origin) {
         resolve()
       } catch (error) {
         reject(error)
-      } finally {
-        socket.close()
       }
+      socket.close()
     })
   })
 }

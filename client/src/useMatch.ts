@@ -9,7 +9,7 @@ type Innings = {
 type State = { cycle: number; target: number | null; result: string | null; innings: Innings[] }
 type Match = State & { id: string; seq: number; teams: { name: string }[] }
 export type Ball = {
-  seq: number; cycle: number; innings: number; overs: string; outcome: string
+  seq: number; cycle: number; innings: number; over: number; overs: string; outcome: string
   bowler: string; striker: string; runs: number; total: number; wickets: number
 }
 export function sequence(last: number, next: number) {
@@ -19,6 +19,7 @@ export function sequence(last: number, next: number) {
 }
 
 export function useMatch(id: string) {
+  const [revision, setRevision] = useState(0)
   const [match, setMatch] = useState<Match>()
   const [balls, setBalls] = useState<Ball[]>([])
   const [status, setStatus] = useState('Connecting')
@@ -74,6 +75,7 @@ export function useMatch(id: string) {
         cursor = snapshot.seq
         setMatch(snapshot)
         setBalls(old => [...missed.reverse(), ...old].slice(0, 24))
+        setRevision(n => n + 1)
         setStatus('Updating via HTTP')
         polling = true
       } catch {
@@ -109,6 +111,7 @@ export function useMatch(id: string) {
           watchdog = window.setTimeout(() => ws.close(), 12000)
         }
         watchDelivery()
+        ws.onopen = () => setRevision(n => n + 1)
         ws.onclose = event => {
           if (abort.signal.aborted) return
           if (attempts === 0) console.warn('Match WebSocket closed', event.code, location.origin)
@@ -118,7 +121,9 @@ export function useMatch(id: string) {
           if (abort.signal.aborted || ws.readyState !== WebSocket.OPEN) return
           try {
             const { state, type, matchId, ...ball } = JSON.parse(event.data)
-            if (type !== 'ball' || matchId !== id) return
+            if (matchId !== id) return
+            if (type === 'leaderboard') return setRevision(n => n + 1)
+            if (type !== 'ball') return
             const action = sequence(cursor, ball.seq)
             if (action === 'duplicate') return
             if (action === 'gap' || !state?.innings?.length) return ws.close()
@@ -150,5 +155,5 @@ export function useMatch(id: string) {
     }
   }, [id, retry])
 
-  return { match, balls, status, error, reload: () => setRetry(n => n + 1) }
+  return { match, balls, status, error, revision, reload: () => setRetry(n => n + 1) }
 }

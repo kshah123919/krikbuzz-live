@@ -1,4 +1,6 @@
-import { Account, AuthPage } from './Account'
+import { useState } from 'react'
+import { Predictions } from './Predictions'
+import { Account, AuthPage, type User } from './Account'
 import { Card } from '@/components/ui/card'
 import { useMatch, type Ball } from './useMatch'
 
@@ -34,14 +36,15 @@ export function App({ path = globalThis.location?.pathname } = {}) {
 }
 
 function Dashboard() {
-  const { status, match, balls, error, reload } = useMatch('demo')
+  const [user, setUser] = useState<User>()
+  const { status, match, balls, error, revision, reload } = useMatch('demo')
   const score = match?.innings.at(-1)
   const recent = balls.filter(b => b.cycle === match?.cycle && b.innings === match.innings.length).slice(0, 6).reverse()
   return <main className="mx-auto max-w-5xl px-4 pb-12 sm:px-8">
     <header className="flex flex-wrap items-center gap-3 py-5">
       <h1 className="text-2xl font-black tracking-tight">Krikbuzz Live</h1>
       <span role="status" className={'mr-auto rounded-full px-3 py-1 text-sm font-bold ' + (status === 'Live' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900')}>● {status}</span>
-      <Account />
+      <Account onUser={setUser} />
     </header>
     {(error || status === 'Disconnected') && <p role="alert" className="mb-4">
       {error || 'Showing last known score.'} <button className="cursor-pointer underline" onClick={reload}>Retry now</button>
@@ -60,6 +63,8 @@ function Dashboard() {
           {recent.length ? recent.map(b => <Chip key={b.seq} outcome={b.outcome} />) : 'Awaiting first ball'}
         </div>
       </Card>
+      <Predictions matchId={match.id} cycle={match.cycle} innings={match.innings.length}
+        complete={!!match.result} last={balls[0]} revision={revision} user={user} />
       <div className="mt-5 grid items-start gap-5 md:grid-cols-[1.15fr_1fr]">
         <Card className="p-5">
           <table>

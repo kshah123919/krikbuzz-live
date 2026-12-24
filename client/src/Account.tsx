@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 
-type User = { id: string; name: string; email: string; role: 'admin' | 'fan' }
+export type User = { id: string; name: string; email: string; role: 'admin' | 'fan' }
 const key = 'krikbuzz.session'
 const action = 'rounded-lg bg-primary px-4 py-2 text-white font-semibold hover:brightness-90 disabled:opacity-60'
 
@@ -12,8 +12,13 @@ async function profile(token: string, signal: AbortSignal): Promise<User> {
   return (await response.json()).user
 }
 
-export function Account() {
+export function fanHeaders() {
+  return { Authorization: 'Bearer ' + sessionStorage.getItem(key) }
+}
+
+export function Account({ onUser }: { onUser: (user: User | undefined) => void }) {
   const [user, setUser] = useState<User>()
+  useEffect(() => onUser(user), [user, onUser])
   const [notice, setNotice] = useState('')
 
   function clearSession(message: string) {
