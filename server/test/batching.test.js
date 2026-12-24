@@ -1,0 +1,71 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { setTimeout as wait } from 'node:timers/promises'
+import mongoose from 'mongoose'
+import { readConfig } from '../src/config.js'
+import { createAI } from '../src/ai.js'
+import { commentaryQueue } from '../src/commentary.js'
+import { appendDelivery, ensureDemo, history } from '../src/store.js'
+
+const uri = process.env.TEST_MONGODB_URI
+test('commentary configuration validates batch bounds and fallback credentials', () => {
+  for (const size of [2, 6, 3.5]) assert.throws(() => readConfig({ COMMENTARY_BATCH_SIZE: size }))
+  assert.throws(() => readConfig({ AI_PROVIDER: 'groq', GROQ_API_KEY: 'key', AI_FALLBACK_PROVIDER: 'gemini' }))
+  assert.equal(readConfig({ COMMENTARY_BATCH_SIZE: 5 }).COMMENTARY_BATCH_SIZE, 5)
+})
+
+test('durable batch coverage, timed partial flush, alternate provider and sequence validation', {
+  skip: !uri, timeout: 15000
+}, async t => {
+  const dbName = 'batch_' + randomUUID().replaceAll('-', '')
+  await mongoose.connect(uri, { dbName })
+  const match = await ensureDemo()
+  const batches = []
+  const events = []
+  let omit = false
+  const config = readConfig({ AI_PROVIDER: 'groq', GROQ_API_KEY: 'test', GEMINI_API_KEY: 'test',
+    AI_FALLBACK_PROVIDER: 'gemini', COMMENTARY_BATCH_SIZE: 5, COMMENTARY_MAX_WAIT_MS: 300 })
+  const ai = createAI(config, async (url, options) => {
+    if (url.includes('api.groq.com')) return new Response(null, { status: 429, headers: { 'retry-after': '60' } })
+    const { deliveries } = JSON.parse(JSON.parse(options.body).contents[0].parts[0].text)
+    batches.push(deliveries.map(d => d.context.seq))
+    const choices = deliveries.reverse().map(({ context }) => [
+      'seq' + context.seq, { opening: 'start0', ending: 'end' + (context.seq % 2) }
+    ])
+    if (omit) choices.pop()
+    const text = JSON.stringify(Object.fromEntries(choices))
+    return Response.json({ candidates: [{ content: { parts: [{ text }] } }] })
+  })
+  const worker = commentaryQueue(ai, event => events.push(event))
+  t.after(async () => {
+    await worker.stop()
+    if (mongoose.connection.name === dbName) await mongoose.connection.dropDatabase()
+    await mongoose.disconnect()
+  })
+  for (let i = 0; i < 15; i++) await appendDelivery(match, i % 2 ? 4 : 6, true)
+  await worker.recover('demo')
+  await worker.drain()
+  assert.deepEqual(batches.map(b => b.length), [5, 5, 5])
+  assert.equal(new Set(events.map(e => e.seq)).size, 15)
+  for (const ball of await history('demo', 0)) {
+    assert.equal(ball.commentaryStatus, 'ready')
+    assert.ok(ball.commentary.includes(ball.total + '/' + ball.wickets))
+    assert.equal(ball.commentary.includes('overs.'), Boolean(ball.seq % 2))
+  }
+  const next = await appendDelivery(match, 'wide', true)
+  worker.enqueue(next)
+  worker.enqueue(next)
+  await wait(40)
+  assert.equal(batches.length, 3)
+  for (let i = 0; i < 100 && events.length < 16; i++) await wait(20)
+  assert.deepEqual(batches.at(-1), [16])
+  assert.equal(events.length, 16)
+  assert.equal(ai.usage.fallbacks, 4)
+  omit = true
+  for (let i = 0; i < 3; i++) worker.enqueue(await appendDelivery(match, 1, true))
+  await worker.drain()
+  const rejected = await history('demo', 16)
+  assert.equal(rejected.length, 3)
+  assert.ok(rejected.every(b => !b.commentary && b.commentaryStatus === 'unavailable'))
+})

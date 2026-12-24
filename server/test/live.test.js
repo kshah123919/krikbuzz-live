@@ -58,7 +58,7 @@ async function benchmark(t, loaded) {
     child = spawn(process.execPath, [...args, 'src/index.js'], {
       cwd: new URL('../', import.meta.url),
       env: { ...process.env, JWT_SECRET: secret, AI_PROVIDER: loaded ? 'groq' : '', GROQ_API_KEY: 'test-only',
-        AI_FALLBACK_PROVIDER: '', TEST_THROTTLE: 'false', AI_DAILY_LIMIT: '100', MONGODB_URI: url.href, PORT: String(port) }
+        AI_FALLBACK_PROVIDER: '', TEST_THROTTLE: 'false', COMMENTARY_BATCH_SIZE: '3', AI_DAILY_LIMIT: '100', MONGODB_URI: url.href, PORT: String(port) }
     })
     for await (const chunk of child.stdout) {
       if (chunk.toString().includes('API listening')) return

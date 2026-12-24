@@ -11,7 +11,7 @@ const schema = z.strictObject({ verdict: z.enum(['allow', 'block']) })
 const run = (ai, task) => ai.run('test', { task }, schema, task)
 const limited = seconds => new Response(null, { status: 429, headers: { 'retry-after': String(seconds) } })
 const content = '{"verdict":"allow"}'
-const groq = headers => Response.json({ choices: [{ message: { content } }] }, { headers })
+const groq = headers => Response.json({ usage: { total_tokens: 100 }, choices: [{ message: { content } }] }, { headers })
 const gemini = () => Response.json({ candidates: [{ content: { parts: [{ text: content }] } }] })
 
 test('Retry-After HTTP dates, fractional seconds, reset durations and epoch timestamps', () => {
@@ -111,4 +111,49 @@ test('verification keeps the original ball through a real six-second fixture coo
   assert.match(stdout, /PASS commentary/)
   assert.match(stdout, /PASS simultaneous chat, commentary and Ask/)
   assert.match(stdout, /calls: 8,[\s\S]*failures: 0,[\s\S]*retries: 1/)
+})
+
+test('token reservations are reconciled independently of request limits', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
+  const ai = createAI({ ...config, AI_TPM: 2200 }, async () => groq())
+  await run(ai, 'commentary')
+  await run(ai, 'commentary')
+  assert.equal(ai.usage.providers.groq.tokens, 200)
+  const large = createAI({ ...config, AI_TPM: 2200 }, async () =>
+    Response.json({ usage: { total_tokens: 750 }, choices: [{ message: { content } }] }))
+  await run(large, 'commentary')
+  const waiting = run(large, 'commentary')
+  assert.equal(large.usage.calls, 1)
+  await run(large, 'ask')
+  assert.equal(large.usage.calls, 2)
+  t.mock.timers.tick(60000)
+  await waiting
+  assert.equal(large.usage.calls, 3)
+})
+
+test('long provider resets defer commentary instead of consuming more attempts', async () => {
+  const ai = createAI(config, async () => limited(180))
+  await assert.rejects(run(ai, 'commentary'), e => e.reason === 'quota_deferred' && e.retryAt > Date.now() + 175000)
+  assert.equal(ai.usage.calls, 1)
+})
+
+test('daily token budget defers background work and independently gates interactive calls', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
+  const ai = createAI({ ...config, AI_DAILY_TOKENS: 2000 }, async () =>
+    Response.json({ usage: { total_tokens: 1000 }, choices: [{ message: { content } }] }))
+  await run(ai, 'chat')
+  await assert.rejects(run(ai, 'commentary'), { reason: 'quota_deferred' })
+  await assert.rejects(run(ai, 'ask'), { reason: 'quota_deadline' })
+  t.mock.timers.tick(86400000)
+  await run(ai, 'ask')
+  assert.equal(ai.usage.calls, 2)
+})
+
+test('positive remaining tokens below batch cost route the next job to Gemini before a 429', async () => {
+  const ai = createAI({ ...config, AI_FALLBACK_PROVIDER: 'gemini' }, async url => url.includes('groq.com')
+    ? groq({ 'x-ratelimit-remaining-tokens': '500', 'x-ratelimit-reset-tokens': '30s' }) : gemini())
+  await run(ai, 'ask')
+  await run(ai, 'commentary')
+  assert.equal(ai.usage.providers.groq.calls, 1)
+  assert.equal(ai.usage.providers.gemini.calls, 1)
 })
