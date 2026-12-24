@@ -86,12 +86,13 @@ export function createScheduler(config, usage, timeout, interactiveMs) {
 
   function reject(job, reason) {
     usage.failures++
-    console.warn('AI request failed', { task: job.task, reason, attempts: job.attempts })
+    console.warn('AI request failed', { provider: job.provider, task: job.task, reason, attempts: job.attempts })
     job.reject(new Unavailable(reason))
   }
 
   async function dispatch(job, provider) {
     const { task } = job
+    job.provider = provider.name
     active++
     provider.active++
     provider.spent++
@@ -102,7 +103,8 @@ export function createScheduler(config, usage, timeout, interactiveMs) {
     }
     usage.calls++
     if (provider !== providers[0]) usage.fallbacks++
-    if (job.attempts++) usage.retries++
+    if (job.attempts > 0) usage.retries++
+    job.attempts++
     try {
       const response = await job.send(provider.name, Math.min(timeout, job.deadline - Date.now()))
       const retrySeconds = observe(provider, response)

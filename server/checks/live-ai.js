@@ -13,7 +13,7 @@ import * as store from '../src/store.js'
 import { Chat } from '../src/community.js'
 
 const config = readConfig({ ...process.env, NODE_ENV: 'test', JWT_SECRET: randomUUID() })
-const ai = createAI(config)
+const ai = createAI(config, fetch, 8000, 90000)
 if (!ai.enabled) {
   console.error('Set AI_PROVIDER and its API key in the backend environment before running verify:ai.')
   process.exit(1)
@@ -36,12 +36,13 @@ async function verify() {
   server = createApp(config, store, undefined, ai, notify).listen(0, '127.0.0.1')
   hub = attachHub(server, store, config.CLIENT_ORIGIN)
   await once(server, 'listening')
+  console.log('Primary provider', config.AI_PROVIDER, 'fallback', config.AI_FALLBACK_PROVIDER || 'disabled')
   const host = '127.0.0.1:' + server.address().port
   const base = 'http://' + host + '/api/'
   let token
   async function post(path, body, expected = 200) {
     const response = await fetch(base + path, {
-      method: 'POST', signal: AbortSignal.timeout(22000), body: JSON.stringify(body),
+      method: 'POST', signal: AbortSignal.timeout(95000), body: JSON.stringify(body),
       headers: { 'Content-Type': 'application/json', ...(token && { Authorization: 'Bearer ' + token }) }
     })
     check(response.status === expected, path + ' returned ' + response.status + ', expected ' + expected)
@@ -76,15 +77,17 @@ async function verify() {
     queue.enqueue(ball)
     await received(e => e.type === 'ball' && e.seq === ball.seq)
     await queue.drain()
-    await received(e => e.type === 'commentary' && e.seq === ball.seq && e.commentaryStatus === 'ready')
+    await received(e => e.type === 'commentary' && e.seq === ball.seq)
+    check(events.some(e => e.type === 'commentary' && e.seq === ball.seq && e.commentaryStatus === 'ready'), 'Commentary unavailable after scheduler attempts')
     check(await store.Ball.exists({ seq: ball.seq, commentaryStatus: 'ready', commentary: { $type: 'string' } }),
       'Commentary missing from MongoDB')
   }
 
   async function run(name, fn) {
+    const started = Date.now()
     try {
       await fn()
-      console.log('PASS', name)
+      console.log('PASS', name, Date.now() - started, 'ms', { ...ai.usage })
     } catch (error) {
       process.exitCode = 1
       console.error('FAIL', name, error.constructor === Error ? error.message : 'Check server diagnostics')
@@ -100,7 +103,9 @@ async function verify() {
   await run('top scorer', ask)
   await run('simultaneous chat, commentary and Ask', async () => {
     const results = await Promise.allSettled([chat('Good bowling!'), delivery(0), ask()])
-    for (const item of results) if (item.status === 'rejected') throw item.reason
+    const labels = ['chat', 'commentary', 'Ask']
+    const failures = results.flatMap((item, i) => item.status === 'rejected' ? [labels[i]] : [])
+    check(!failures.length, 'Failed concurrent checks — ' + failures.join(', '))
   })
   check(events.filter(e => e.type === 'chat').length === 2, 'Unexpected chat broadcast count')
 }

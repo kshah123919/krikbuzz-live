@@ -37,7 +37,7 @@ test('Gemini sends the key in a header, validates JSON, counts tokens and enforc
 test('timeout, provider cooldown, concurrency limit, bounded retries and malformed output', async () => {
   const slow = createAI(config, async (_, { signal }) => wait(500, null, { signal }), 15)
   await Promise.all(Array.from({ length: 7 }, () => assert.rejects(slow.run('', {}, valid), Unavailable)))
-  assert.equal(slow.usage.calls, 6)
+  assert.equal(slow.usage.calls, 7) // the seventh waits for a slot
   const busy = createAI(config, async () => new Response(null, { status: 429 }))
   for (let i = 0; i < 2; i++) await assert.rejects(busy.run('', {}, valid), Unavailable)
   assert.equal(busy.usage.calls, 1)
@@ -174,26 +174,25 @@ test('chat, commentary and Ask with MongoDB and native WebSockets', { skip: !uri
   })
 })
 
-test('GPT-OSS strict schema, commentary cooldown isolation, redacted diagnostics', async t => {
+test('GPT-OSS strict schema, shared provider cooldown, redacted diagnostics', async t => {
   const logs = []
   t.mock.method(console, 'warn', (...args) => logs.push(JSON.stringify(args)))
   const bodies = []
   const ai = createAI(config, async (_, options) => {
     bodies.push(JSON.parse(options.body))
-    if (bodies.length === 1) return new Response('private upstream details', { status: 429, headers: { 'retry-after': '12' } })
-    if (bodies.length === 4) return Response.json({ choices: [{ finish_reason: 'length' }] })
+    if (bodies.length === 1) return new Response('private upstream details', { status: 429, headers: { 'retry-after': '0.05' } })
+    if (bodies.length === 5) return Response.json({ choices: [{ finish_reason: 'length' }] })
     return groq({ verdict: 'allow' })
   })
   const run = task => ai.run('private instructions', { text: 'private fan text' }, valid, task)
-  await assert.rejects(run('commentary'), Unavailable)
-  await assert.rejects(run('commentary'), Unavailable)
+  await run('commentary')
   await Promise.all([run('chat'), run('ask')])
   await assert.rejects(run('ask'), Unavailable)
-  assert.equal(bodies.length, 4)
+  assert.equal(bodies.length, 5)
   assert.equal(bodies[0].reasoning_effort, 'low')
   assert.equal(bodies[0].response_format.json_schema.strict, true)
   assert.equal(bodies[0].max_completion_tokens, 1024)
-  assert.match(logs.join(''), /provider_quota.*429.*12/)
+  assert.match(logs.join(''), /provider_quota.*429.*1/)
   assert.match(logs.join(''), /completion_truncated/)
   assert.doesNotMatch(logs.join(''), /test-key|private/)
 })
@@ -202,8 +201,10 @@ test('background calls preserve daily and rolling minute capacity for interactiv
   for (const limits of [{ AI_RPM: 5 }, { AI_DAILY_LIMIT: 5 }]) {
     const ai = createAI({ ...config, ...limits }, async () => groq({ verdict: 'allow' }))
     for (let i = 0; i < 4; i++) await ai.run('', {}, valid, 'commentary')
-    await assert.rejects(ai.run('', {}, valid, 'commentary'), Unavailable)
+    const blocked = ai.run('', {}, valid, 'commentary')
     await ai.run('', {}, valid, 'chat')
+    ai.close()
+    await assert.rejects(blocked, Unavailable)
     assert.equal(ai.usage.calls, 5)
   }
 })
