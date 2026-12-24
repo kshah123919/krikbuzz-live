@@ -16,7 +16,8 @@ rm -f "$state/krikbuzz-preview.restart"
 node scripts/ports.mjs
 
 branch=$(git branch --show-current)
-changes=$(git status --porcelain --untracked-files=normal)
+# Ignore only a loose root FETCH_HEAD. Git still refuses an incoming collision.
+changes=$(git status --porcelain --untracked-files=normal | sed '/^?? FETCH_HEAD$/d')
 if [[ -n "$changes" || "$branch" != main ]]; then
   echo "Local changes or non-main branch. Previewing current files without updating Git."
 else
