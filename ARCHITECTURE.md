@@ -70,7 +70,7 @@ This is one in-process hub. At high fan counts, per-client JSON serialization, r
 
 ### Provider boundary
 
-ai.js selects a fixed Gemini or Groq HTTPS endpoint, keeps credentials in request headers, rejects redirects and gives each attempt six seconds. At most six requests run concurrently. Interactive tasks can retry a 5xx once after 200 ms. A provider 429 starts a shared cooldown using Retry-After seconds or a 60-second default. Timeouts, malformed JSON, invalid schemas and exhaustion become sanitized unavailability. Request and reported token counters are process-local. See the README for daily cost planning.
+ai.js selects a fixed Gemini or Groq HTTPS endpoint, keeps credentials in request headers, rejects redirects and gives each attempt eight seconds. At most six requests run concurrently. Interactive tasks can retry a 5xx once after 200 ms. A provider 429 starts a task-specific cooldown using Retry-After seconds or a 60-second default. A chat or Ask cooldown also pauses commentary. A commentary cooldown leaves both interactive tasks eligible. GPT-OSS uses low reasoning effort, a 1,024-token completion allowance and strict JSON Schema. All models pass through local Zod validation. Timeouts, malformed JSON, invalid schemas and exhaustion become sanitized unavailability. Request and reported token counters are process-local. See the README for daily cost planning.
 
 ### Fan chat
 
@@ -83,7 +83,7 @@ ai.js selects a fixed Gemini or Groq HTTPS endpoint, keeps credentials in reques
 
 A Ball insert includes commentaryStatus pending when configured, otherwise unavailable. Immediately after publishing the committed ball, enqueue its matchId and seq. Two workers take up to 12 waiting jobs. Overflow becomes unavailable. A conditional MongoDB transition from pending to running claims each job. The existing unique (matchId, seq) identifies the line. A (matchId, commentaryStatus, seq descending) index supports startup recovery.
 
-Workers send the delivery, players, outcome, score, overs and match context. The model composes one line by combining a verified opening and ending. The server checks the entire returned sentence against legal combinations, so new names, extra events and invented statistics fail validation. This restriction reduces variety and may reject otherwise valid paraphrases. No model output means no generated line. There is no retry for a potentially paid commentary request. Startup resumes the newest 12 pending jobs and retires interrupted running claims as unavailable. A storage failure may leave work unresolved until restart.
+Workers send the delivery, players, outcome, score, overs and match context. The model composes one line by combining a verified opening and ending. The model returns two short IDs. The server checks each against the allowed choices before rendering the corresponding fragments. This limits variety and avoids errors caused by punctuation differences. No model output means no generated line. There is no retry for a potentially paid commentary request. Startup resumes the newest 12 pending jobs and retires interrupted running claims as unavailable. A storage failure may leave work unresolved until restart.
 
 The existing match socket adds two event shapes.
 
@@ -94,9 +94,9 @@ Only ball events move the replay cursor. Commentary can complete out of order. T
 
 ### Ask the Match
 
-The server screens for a supported single question. The model classifies its intent separately from the data query. A mismatch, unsupported intent or missing evidence returns 422. Read the latest majority-committed scorecard from MongoDB. Match leaders include ties across both innings. Sum batter fours and sixes for boundaries. Use the engine's legal-ball run rate and subtract the current score from the chase target. For the previous completed over, read that cycle and innings through the same sequence, including extras. No model writes queries or calculates numbers.
+The server screens for a supported single question. The backend identifies one candidate intent. A mismatch, unsupported intent or missing evidence returns 422. Read the latest majority-committed scorecard from MongoDB. Match leaders include ties across both innings. Sum batter fours and sixes for boundaries. Use the engine's legal-ball run rate and subtract the current score from the chase target. For the previous completed over, read that cycle and innings through the same sequence, including extras. No model writes queries or calculates numbers.
 
-A second generation combines only verified wording for the chosen fact with a cycle, innings and sequence stamp. Its output passes the same whole-line validation as commentary. A stale answer remains identifiable by its sequence. Classification can misunderstand a question and conservative English matching can refuse valid paraphrases. Questions and chat use separate prompts and neither is included in commentary.
+One model request checks the question against verified answers and chooses a wording ID or unsupported. The server validates the ID and attaches the cycle, innings and sequence stamp itself. A stale answer remains identifiable by its sequence. Classification can misunderstand a question and conservative English matching can refuse valid paraphrases. Questions and chat use separate prompts and neither is included in commentary.
 
 ### At 100,000 fans
 

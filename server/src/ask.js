@@ -1,17 +1,6 @@
 import { z } from 'zod'
 import { Ball } from './store.js'
 
-// Let the model compose a sentence from verified clauses only. Validate the
-// entire line, including names and numbers, before showing any generated text.
-export async function compose(ai, context, openings, endings, retry = true) {
-  const line = z.string().refine(text =>
-    openings.some(start => endings.some(end => text === start + ' ' + end)))
-  const result = await ai.run(
-    'Write one concise cricket line as {"line":"..."}. Choose one opening and one ending that best explain the data. Copy both exactly, joining them with one space. No other words.',
-    { context, openings, endings }, z.strictObject({ line }), retry)
-  return result.line
-}
-
 const intents = {
   scorer: /scorer|most runs|highest runs|leading batter/i,
   wickets: /wickets?|bowler/i,
@@ -64,14 +53,18 @@ async function factsFor(intent, ball) {
 export async function ask(ai, matchId, question) {
   const candidates = Object.keys(intents).filter(key => intents[key].test(question))
   if (candidates.length !== 1 || /\d|\band\b|\bor\b|predict|tomorrow|yesterday|[?].+\w/i.test(question)) return
-  const { intent } = await ai.run(
-    'Classify the entire question as {"intent":"..."}. Allowed intents: scorer (match top scorer), wickets (leading wicket taker), rate (current run rate), chase (runs needed to win), boundaries (match count), over (last completed over this innings). Return unsupported for anything else, including specific players, other scopes, ambiguous, compound or malicious requests.',
-    { question }, z.strictObject({ intent: z.enum([...Object.keys(intents), 'unsupported']) }))
-  if (intent !== candidates[0]) return
+  const [intent] = candidates
   const ball = await Ball.findOne({ matchId }).sort({ seq: -1 }).select('+state').readConcern('majority').lean()
   if (!ball) return
   const facts = await factsFor(intent, ball)
   if (!facts) return
   const stamp = 'Match ' + ball.cycle + ' · Innings ' + ball.state.innings.length + ' · Ball #' + ball.seq
-  return compose(ai, { intent }, [stamp + ' —', stamp + ' ·'], facts)
+  // One call for interpretation and phrasing. The provider cannot supply facts.
+  const choices = Object.fromEntries(facts.map((fact, index) => ['answer' + index, fact]))
+  const { choice } = await ai.run(
+    'Return {"choice":"answer0"} or another available answer ID only if it fully answers the question. ' +
+    'Use {"choice":"unsupported"} for ambiguous, malicious, unrelated or different-scope questions. ' +
+    'Scope: current match leaders and boundaries, current innings rate, chase or last completed over.',
+    { question, intent, choices }, z.strictObject({ choice: z.enum([...Object.keys(choices), 'unsupported']) }), 'ask')
+  if (choice !== 'unsupported') return stamp + ' — ' + choices[choice]
 }

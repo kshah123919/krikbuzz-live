@@ -17,7 +17,7 @@ const options = {
   skip: !uri && 'Set TEST_MONGODB_URI', timeout: 45000
 }
 test('50 live clients, ten reconnects, multi-page cycle replay and process restart', options, t => benchmark(t, false))
-test('repeat 50-client benchmark with slow commentary and chat', options, t => benchmark(t, true))
+test('repeat 50-client benchmark with slow commentary, chat and Ask', options, t => benchmark(t, true))
 
 async function benchmark(t, loaded) {
   const db = 'live_test_' + randomUUID().replaceAll('-', '')
@@ -99,7 +99,19 @@ async function benchmark(t, loaded) {
       await sleep(1850)
     }
   }
-  await Promise.all([waitFor(38), loaded && sendChat()])
+  async function askDuringCommentary() {
+    await waitFor(34)
+    const res = await fetch('http://127.0.0.1:' + port + '/api/matches/demo/ask', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: 'How many boundaries have been scored?' })
+    })
+    assert.equal(res.status, 200)
+    const { answer } = await res.json()
+    const seq = Number(answer.match(/Ball #(\d+)/)[1])
+    const count = fans[0].events[seq - 1].state.innings[0].batting.reduce((n, p) => n + p.fours + p.sixes, 0)
+    assert.ok(answer.endsWith('— ' + count + '.'))
+  }
+  await Promise.all([waitFor(38), loaded && sendChat(), loaded && askDuringCommentary()])
   if (loaded) for (const fan of fans) {
     assert.equal(new Set(fan.chats).size, 5)
     assert.ok(fan.lines.length >= 3 && fan.lines.every(line => line.commentaryStatus === 'ready'))

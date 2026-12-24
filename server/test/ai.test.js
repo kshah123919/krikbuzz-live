@@ -53,7 +53,6 @@ test('chat, commentary and Ask with MongoDB and native WebSockets', { skip: !uri
   const dbName = 'community_' + randomUUID().replaceAll('-', '')
   await mongoose.connect(uri, { dbName })
   const match = await store.ensureDemo()
-  let intent = 'scorer'
   let fabricate = false
   let generations = 0
   let hold
@@ -61,12 +60,12 @@ test('chat, commentary and Ask with MongoDB and native WebSockets', { skip: !uri
     const data = JSON.parse(JSON.parse(options.body).messages[1].content)
     if (data.text === 'offline') throw new Error(config.GROQ_API_KEY)
     if (data.text) return groq({ verdict: data.text === 'abuse' ? 'block' : 'allow' })
-    if (data.question) return groq({ intent })
+    if (data.question) return groq(fabricate ? { line: '999 runs' } : { choice: 'answer0' })
     if (data.context.seq) {
       generations++
       if (data.context.seq === 1) await new Promise(resolve => { hold = resolve })
     }
-    return groq({ line: fabricate ? 'Someone hit 999 runs!' : data.openings[0] + ' ' + data.endings[0] })
+    return groq(fabricate ? { line: 'Someone hit 999 runs!' } : { opening: 'start0', ending: 'end0' })
   })
   const notify = event => hub.notify(event)
   const server = createApp(config, store, undefined, ai, notify).listen(0, '127.0.0.1')
@@ -152,19 +151,17 @@ test('chat, commentary and Ask with MongoDB and native WebSockets', { skip: !uri
 
   await t.test('answers use verified match data, reject unsupported requests and invented numbers', async () => {
     for (const runs of [4, 0, 0, 0]) await store.appendDelivery(match, runs)
-    for (const [type, question, result] of [
-      ['scorer', 'Who is the highest run scorer?', /Avi Sen .*6 runs/],
-      ['rate', 'Current run rate?', /11.00/],
-      ['boundaries', 'How many boundaries?', /2/],
-      ['wickets', 'Who has taken most wickets?', /Arjun Menon/],
-      ['over', 'What happened in the last over?', /11 runs and 1 wicket/]
+    for (const [question, result] of [
+      ['Who is the highest run scorer?', /Avi Sen .*6 runs/],
+      ['Current run rate?', /11.00/],
+      ['How many boundaries?', /2/],
+      ['Who has taken most wickets?', /Arjun Menon/],
+      ['What happened in the last over?', /11 runs and 1 wicket/]
     ]) {
-      intent = type
       const { answer } = await (await post({ question })).json()
       assert.match(answer, /Match 1 · Innings 1 · Ball #7/)
       assert.match(answer, result)
     }
-    intent = 'chase'
     const question = 'How many runs are required to win?'
     assert.equal((await post({ question })).status, 422)
     for (let i = 0; i < 9; i++) await store.appendDelivery(match, 'wicket')
@@ -175,4 +172,38 @@ test('chat, commentary and Ask with MongoDB and native WebSockets', { skip: !uri
     assert.equal((await post({ question })).status, 503)
     assert.equal((await post({ question })).status, 429)
   })
+})
+
+test('GPT-OSS strict schema, commentary cooldown isolation, redacted diagnostics', async t => {
+  const logs = []
+  t.mock.method(console, 'warn', (...args) => logs.push(JSON.stringify(args)))
+  const bodies = []
+  const ai = createAI(config, async (_, options) => {
+    bodies.push(JSON.parse(options.body))
+    if (bodies.length === 1) return new Response('private upstream details', { status: 429, headers: { 'retry-after': '12' } })
+    if (bodies.length === 4) return Response.json({ choices: [{ finish_reason: 'length' }] })
+    return groq({ verdict: 'allow' })
+  })
+  const run = task => ai.run('private instructions', { text: 'private fan text' }, valid, task)
+  await assert.rejects(run('commentary'), Unavailable)
+  await assert.rejects(run('commentary'), Unavailable)
+  await Promise.all([run('chat'), run('ask')])
+  await assert.rejects(run('ask'), Unavailable)
+  assert.equal(bodies.length, 4)
+  assert.equal(bodies[0].reasoning_effort, 'low')
+  assert.equal(bodies[0].response_format.json_schema.strict, true)
+  assert.equal(bodies[0].max_completion_tokens, 1024)
+  assert.match(logs.join(''), /provider_quota.*429.*12/)
+  assert.match(logs.join(''), /completion_truncated/)
+  assert.doesNotMatch(logs.join(''), /test-key|private/)
+})
+
+test('background calls preserve daily and rolling minute capacity for interactive tasks', async () => {
+  for (const limits of [{ AI_RPM: 5 }, { AI_DAILY_LIMIT: 5 }]) {
+    const ai = createAI({ ...config, ...limits }, async () => groq({ verdict: 'allow' }))
+    for (let i = 0; i < 4; i++) await ai.run('', {}, valid, 'commentary')
+    await assert.rejects(ai.run('', {}, valid, 'commentary'), Unavailable)
+    await ai.run('', {}, valid, 'chat')
+    assert.equal(ai.usage.calls, 5)
+  }
 })
