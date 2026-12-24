@@ -58,7 +58,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
     server.close()
     await simulator?.stop()
     await settlement
-    await commentary.drain()
+    await commentary.stop()
     console.log('AI usage', ai.usage)
     await mongoose.disconnect()
   })

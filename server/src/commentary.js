@@ -46,7 +46,12 @@ export function commentaryQueue(ai, notify) {
       { $set: { commentaryStatus: 'running' } }).select('+state').lean()
     if (!ball) return
     let line
-    try { line = await describe(ai, ball) } catch { /* Fail closed without inventing text. */ }
+    try {
+      line = await describe(ai, ball)
+    } catch (error) {
+      // A job waiting for quota has no ambiguous in-flight generation.
+      if (error.reason === 'shutdown') return finish({ ...key, commentaryStatus: 'running' }, 'pending')
+    }
     await finish({ ...key, commentaryStatus: 'running' }, line ? 'ready' : 'unavailable', line)
   }
 
@@ -80,5 +85,10 @@ export function commentaryQueue(ai, notify) {
   async function drain() {
     while (active.size) await Promise.all(active)
   }
-  return { enqueue, recover, drain }
+  function stop() {
+    queue.length = 0 // unclaimed work remains pending in MongoDB
+    ai.close()
+    return drain()
+  }
+  return { enqueue, recover, drain, stop }
 }
