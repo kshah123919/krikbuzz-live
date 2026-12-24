@@ -55,7 +55,9 @@ export function useMatch(id: string) {
       if (updates.size > 24) updates.delete(updates.keys().next().value!)
       setBalls(old => annotate(old, update))
     }
+    let historyRetry: number
     async function syncExtras() {
+      clearTimeout(historyRetry)
       const path = '/api/matches/' + id
       try {
         const { messages } = await json(path + '/chat')
@@ -63,7 +65,9 @@ export function useMatch(id: string) {
         setMessages(old => mergeMessages(old, messages))
         setChatState('')
       } catch {
-        if (!abort.signal.aborted) setChatState('Chat history unavailable. Retrying…')
+        if (abort.signal.aborted) return
+        setChatState('Chat history unavailable. Retrying…')
+        historyRetry = window.setTimeout(syncExtras, 10000)
       }
       try {
         const { balls } = await json(path + '/balls?since=' + Math.max(0, cursor - 24))
@@ -192,6 +196,7 @@ export function useMatch(id: string) {
     connect()
     return () => {
       abort.abort()
+      clearTimeout(historyRetry)
       clearTimeout(timer)
       clearTimeout(watchdog)
       clearInterval(fallback)

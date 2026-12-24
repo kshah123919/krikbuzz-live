@@ -13,9 +13,13 @@ import { ensureDemo, appendDelivery } from '../src/store.js'
 
 const uri = process.env.TEST_MONGODB_URI
 
-test('50 live clients with slow commentary and chat, ten reconnects, multi-page cycle replay and process restart', {
+const options = {
   skip: !uri && 'Set TEST_MONGODB_URI', timeout: 45000
-}, async t => {
+}
+test('50 live clients, ten reconnects, multi-page cycle replay and process restart', options, t => benchmark(t, false))
+test('repeat 50-client benchmark with slow commentary and chat', options, t => benchmark(t, true))
+
+async function benchmark(t, loaded) {
   const db = 'live_test_' + randomUUID().replaceAll('-', '')
   const url = new URL(uri)
   url.pathname = '/' + db
@@ -50,9 +54,10 @@ test('50 live clients with slow commentary and chat, ten reconnects, multi-page 
   const port = probe.address().port
   await new Promise(resolve => probe.close(resolve))
   async function start() {
-    child = spawn(process.execPath, ['--import', './fixtures/slow-provider.js', 'src/index.js'], {
+    const args = loaded ? ['--import', './fixtures/slow-provider.js'] : []
+    child = spawn(process.execPath, [...args, 'src/index.js'], {
       cwd: new URL('../', import.meta.url),
-      env: { ...process.env, JWT_SECRET: secret, AI_PROVIDER: 'groq', GROQ_API_KEY: 'test-only',
+      env: { ...process.env, JWT_SECRET: secret, AI_PROVIDER: loaded ? 'groq' : '', GROQ_API_KEY: 'test-only',
         AI_DAILY_LIMIT: '100', MONGODB_URI: url.href, PORT: String(port) }
     })
     for await (const chunk of child.stdout) {
@@ -84,7 +89,7 @@ test('50 live clients with slow commentary and chat, ten reconnects, multi-page 
   await Promise.all(fans.map(connect))
   await waitFor(33)
   assert.equal(fans[0].events.at(-1).state.status, 'complete')
-  const chatting = (async () => {
+  async function sendChat() {
     for (let i = 0; i < 5; i++) {
       const res = await fetch('http://127.0.0.1:' + port + '/api/matches/demo/chat', {
         method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
@@ -93,9 +98,9 @@ test('50 live clients with slow commentary and chat, ten reconnects, multi-page 
       assert.equal(res.status, 201)
       await sleep(1850)
     }
-  })()
-  await Promise.all([waitFor(38), chatting])
-  for (const fan of fans) {
+  }
+  await Promise.all([waitFor(38), loaded && sendChat()])
+  if (loaded) for (const fan of fans) {
     assert.equal(new Set(fan.chats).size, 5)
     assert.ok(fan.lines.length >= 3 && fan.lines.every(line => line.commentaryStatus === 'ready'))
   }
@@ -116,4 +121,4 @@ test('50 live clients with slow commentary and chat, ten reconnects, multi-page 
   await start()
   await Promise.all(fans.map(connect))
   await waitFor(42)
-})
+}

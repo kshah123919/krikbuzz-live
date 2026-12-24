@@ -153,11 +153,11 @@ test('chat, commentary and Ask with MongoDB and native WebSockets', { skip: !uri
   await t.test('answers use verified match data, reject unsupported requests and invented numbers', async () => {
     for (const runs of [4, 0, 0, 0]) await store.appendDelivery(match, runs)
     for (const [type, question, result] of [
-      ['scorer', 'Who is the highest run scorer?', /Om Kapur|Avi Sen/],
+      ['scorer', 'Who is the highest run scorer?', /Avi Sen .*6 runs/],
       ['rate', 'Current run rate?', /11.00/],
       ['boundaries', 'How many boundaries?', /2/],
       ['wickets', 'Who has taken most wickets?', /Arjun Menon/],
-      ['over', 'What happened in the last over?', /11 runs and 1 wickets/]
+      ['over', 'What happened in the last over?', /11 runs and 1 wicket/]
     ]) {
       intent = type
       const { answer } = await (await post({ question })).json()
