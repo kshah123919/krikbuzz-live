@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Solo India AI Open Round 2 entry. Phase 4 adds fan accounts and server-enforced admin simulation. Live viewing stays public. See [requirements](REQUIREMENTS.md), [delivery order](PLAN.md), [architecture](ARCHITECTURE.md) and [contributor guidance](AGENTS.md).
+Solo India AI Open Round 2 entry. Phase 5 adds next-over predictions and a live leaderboard. Live viewing stays public. See [requirements](REQUIREMENTS.md), [delivery order](PLAN.md), [architecture](ARCHITECTURE.md) and [contributor guidance](AGENTS.md).
 
 ## One-command preview in GitHub Codespaces
 
@@ -14,7 +14,7 @@ Open the printed HTTPS link or use **Ports → 5173**. Keep the port private. No
 
 **First use** A new Codespace created from main after this PR merges already includes the command. For an older checkout, first check `git status`. Once clean, run `git switch main && git pull --ff-only origin main` once to obtain the launcher. Use Node 24, npm 11, Git, Bash, flock and Docker in Codespaces.
 
-- Clean main fetches origin/main and fast-forwards when possible. Dirty trees (including untracked files), other branches and locally divergent histories keep their own files. Nothing is stashed, reset or pushed. A failed fetch stops startup.
+- Clean main fetches origin/main and fast-forwards when possible. A loose untracked root FETCH_HEAD is preserved and does not block updates. Other dirty trees (including untracked files), other branches and locally divergent histories keep their own files. Nothing is stashed, reset or pushed. A failed fetch stops startup.
 - The launcher checks ports 3000 and 5173 before installation. It leaves unrelated processes alone. Stop old manually launched dev servers with Ctrl+C if they occupy those ports.
 - The first run installs from the lockfile with npm ci. Changes to the manifests, lockfile, Node or npm version, or an unhealthy npm dependency tree trigger reinstallation.
 - The default database is krikbuzz. The launcher starts krikbuzz-mongo or creates it with a loopback-only port and the named volume krikbuzz-mongo-data. When only the older krik-phase1 exists, it reuses that container to preserve data. An explicit external or custom-port MONGODB_URI selects that database instead of starting Docker. Use a development database because the simulator writes continuously.
@@ -114,3 +114,13 @@ If the score stays on Reconnecting, check Network → WS in the browser. The mat
 2. The launcher probes Vite using the expected forwarded Host and Origin. It waits for the next numbered demo delivery before announcing readiness. This verifies the internal path through Vite and Express. GitHub's private forwarding gateway is outside this check.
 3. The dashboard says Live after applying a WebSocket ball. If upgrades fail or the stream stalls, it reconnects and fetches the current score and contiguous missed history over HTTP. Updating via HTTP means the scoreboard is refreshing at a slower cadence. A failed HTTP refresh shows a disconnected warning.
 4. If HTTP works but WSS fails, check the browser Network panel for the match socket and compare its Origin with the launcher's printed HTTPS origin. An origin rejection logs the expected origin on the server. An HTTP 401 or 403 upstream may require refreshing GitHub's private-port session. Keep port visibility private and never share authentication cookies or headers.
+
+## Phase 5 predictions
+
+Open /dashboard as a guest to see the leaderboard. Sign in as a fan, choose 0-5, 6-10 or 11+ for the displayed upcoming over and submit once. The first delivery locks that over, including a wide or no-ball. The server totals persisted runs including extras. Exact picks earn 10 points, neighboring buckets earn 3 and opposite extremes earn 0. A shortened final over counts as played. An over that never starts is void.
+
+- POST /api/matches/:id/predictions accepts a fan bearer token and `{"innings":1,"over":5,"bucket":"6-10"}`. The dashboard also sends the optional positive cycle number to reject stale picks. Returns 201 with `{prediction}`, 400 for invalid input, 401 for missing or invalid credentials, 403 for other roles, 404 for an unknown match or 409 for duplicates and unavailable overs.
+- GET /api/matches/:id/predictions returns the signed-in fan's five latest picks as `{predictions}`, including status and settled runs and points.
+- GET /api/matches/:id/leaderboard returns public `{leaderboard:[{rank,userId,name,points,correct,settled}]}` across all demo cycles. A leaderboard WebSocket event triggers a refresh. Reconnecting also reloads results.
+
+Run one server per database. Its match queue orders submissions and deliveries, and MongoDB enforces unique picks. Startup retries pending results and rankings use stored awards. See [Phase 5 architecture](ARCHITECTURE.md#phase-5-walkthrough) for indexes and scaling limits. Run `TEST_MONGODB_URI=mongodb://127.0.0.1:27017 npm test` with a development MongoDB instance. Run `node --test scripts/preview.test.mjs` with preview ports free.

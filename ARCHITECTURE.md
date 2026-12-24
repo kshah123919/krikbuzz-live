@@ -10,7 +10,6 @@ Express allows browser access from the configured origin, limits JSON bodies to 
 
 ## Approved boundaries for later phases
 
-- Enforce prediction uniqueness and over locks on the server. Make settlement idempotent.
 - Select Gemini or Groq through server configuration. Generate commentary asynchronously. Compute statistics including top scorer deterministically in MongoDB and refuse unsupported questions.
 
 ## Phase 2 technical walkthrough
@@ -61,3 +60,12 @@ This is one in-process hub. At high fan counts, per-client JSON serialization, r
 3. auth.js compares bcrypt hashes at cost 12, including a dummy comparison for an unknown email. Login failures share one message. express-rate-limit allows 15 combined login and signup requests per minute per connecting IP. The counter is process-local and a proxy may group users together. Review trusted proxy topology before deployment.
 4. jsonwebtoken signs an HS256 token with subject, issuer and one-hour expiry. authenticate verifies those constraints and loads the current database user. Missing or invalid credentials and deleted users return 401. requireRole checks the current database role and returns 403 for fans. Reuse authenticate for future protected endpoints. An admin calls the same guarded simulator tick as the timer, so persistence still precedes broadcast.
 5. sessionStorage keeps the bearer token across refreshes in the tab. GET /api/auth/me restores the profile. The UI only reads expiry for display cleanup. An injected script could read this token, so avoid untrusted HTML and use HTTPS. Logout clears local state. A copied token remains valid until expiration unless the account is removed or the secret rotates. There are no refresh tokens.
+
+## Phase 5 walkthrough
+
+1. The dashboard shows the next over in the current innings. During over 20 there is no further over in that innings. At an innings change the target becomes over 1 of the chase. At completion it becomes over 1 of the next cycle. Those first-over windows may last only one simulator interval (2.5 seconds).
+2. The API verifies the fan and validates the body. The same per-match promise queue serializes the latest committed ball check and prediction insert with timer and admin delivery writes. Once even an illegal delivery is recorded its over has begun. The server derives the cycle when omitted, so clients should include it to detect stale requests across loops. This queue assumes a single writer process.
+3. Prediction stores the bucket, status, timestamps and eventual runs and points. MongoDB uniquely indexes (matchId, cycle, innings, over, userId). Additional indexes cover (matchId, status) and (matchId, userId, createdAt descending). Ball indexes (matchId, cycle, innings, over) for totals.
+4. After publishing a committed ball, the server schedules a background pass over pending groups. Startup does the same. A running pass suppresses overlap and the next delivery retries outstanding work. Six legal balls or an innings ending makes a result final. Sum Ball.runs through the observed sequence, including extras and wicket deliveries. For early endings we score the actual partial over and void targets with no deliveries.
+5. Bucket distance 0, 1 or 2 earns 10, 3 or 0. Each update requires pending status. After a crash the remaining pending rows can finish without changing earlier awards. The board aggregates settled records across cycles and ranks by points descending, correct picks descending and user ID ascending. No separate counter can be incremented twice.
+6. A changed pass sends `{"type":"leaderboard","matchId":"demo"}` to match subscribers outside the ball sequence. The client reloads the board and signed-in fan's picks on notification and reconnect. No private picks travel over the public socket. Results can lag delivery and bucket writes are individually visible. Full aggregation and fan-by-fan HTTP refreshes suit the demo. Larger audiences would need cached rankings and coordinated writers.
