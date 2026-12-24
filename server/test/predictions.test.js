@@ -127,7 +127,7 @@ test('real MongoDB predictions and leaderboard', { skip: !uri && 'Set TEST_MONGO
     await new Promise(resolve => probe.close(resolve))
     const child = spawn(process.execPath, ['src/index.js'], {
       cwd: new URL('../', import.meta.url),
-      env: { ...process.env, PORT: String(port), MONGODB_URI: url.href, JWT_SECRET: secret }
+      env: { ...process.env, AI_PROVIDER: '', PORT: String(port), MONGODB_URI: url.href, JWT_SECRET: secret }
     })
     try {
       for await (const data of child.stdout) {
