@@ -82,6 +82,15 @@ export function attachHub(server, store, origin, heartbeatMs = 30000) {
   }, heartbeatMs)
   return {
     publish,
+    leaderboardChanged(matchId) {
+      const message = JSON.stringify({ type: 'leaderboard', matchId })
+      for (const client of clients.values()) {
+        const { socket } = client
+        if (client.matchId !== matchId || socket.readyState !== WebSocket.OPEN) continue
+        if (socket.bufferedAmount > 512 * 1024) socket.terminate()
+        else socket.send(message)
+      }
+    },
     close() {
       clearInterval(heartbeat)
       server.off('upgrade', upgrade)

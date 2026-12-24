@@ -1,3 +1,4 @@
+import { registerPredictions } from './predictions.js'
 import { registerAuth } from './auth.js'
 import express from 'express'
 import cors from 'cors'
@@ -13,6 +14,7 @@ export function createApp(config, store, simulator) {
     if (!store) return res.status(503).json({ error: 'Database unavailable' })
     next()
   })
+  registerPredictions(app, config.JWT_SECRET)
   app.get('/api/matches', async (_req, res) => {
     res.json({ matches: await store.listMatches() })
   })
