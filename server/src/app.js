@@ -1,9 +1,11 @@
+import { registerCommunity } from './community.js'
+import { createAI } from './ai.js'
 import { registerPredictions } from './predictions.js'
 import { registerAuth } from './auth.js'
 import express from 'express'
 import cors from 'cors'
 
-export function createApp(config, store, simulator) {
+export function createApp(config, store, simulator, ai = createAI(config), notify = () => {}) {
   const app = express()
   app.disable('x-powered-by')
   app.use(cors({ origin: [config.CLIENT_ORIGIN] }))
@@ -15,6 +17,7 @@ export function createApp(config, store, simulator) {
     next()
   })
   registerPredictions(app, config.JWT_SECRET)
+  registerCommunity(app, config.JWT_SECRET, ai, notify)
   app.get('/api/matches', async (_req, res) => {
     res.json({ matches: await store.listMatches() })
   })

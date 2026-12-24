@@ -113,7 +113,7 @@ async function checkStream(origin) {
     socket.on('message', data => {
       try {
         const event = JSON.parse(data)
-        if (event.type === 'leaderboard') return
+        if (['leaderboard', 'chat', 'commentary'].includes(event.type)) return
         if (event.type !== 'ball' || event.matchId !== 'demo' || event.seq !== seq + 1) {
           throw new Error('Unexpected WebSocket delivery')
         }

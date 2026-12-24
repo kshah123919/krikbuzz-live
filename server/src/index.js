@@ -1,3 +1,6 @@
+import { createAI } from './ai.js'
+import { Chat } from './community.js'
+import { commentaryQueue } from './commentary.js'
 import { Prediction, settle } from './predictions.js'
 import { User } from './user.js'
 import { attachHub } from './hub.js'
@@ -9,6 +12,9 @@ import { readConfig } from './config.js'
 
 const config = readConfig(process.env)
 let simulator, hub, settlement
+const ai = createAI(config)
+const notify = event => hub?.notify(event)
+const commentary = commentaryQueue(ai, notify)
 
 function scheduleSettlement() {
   if (settlement) return
@@ -20,11 +26,13 @@ function scheduleSettlement() {
 if (config.MONGODB_URI) {
   try {
     await mongoose.connect(config.MONGODB_URI, { serverSelectionTimeoutMS: 5000 })
-    await Promise.all([User.init(), Prediction.init()])
+    await Promise.all([User.init(), Prediction.init(), Chat.init()])
     const match = await store.ensureDemo()
+    await commentary.recover(match._id)
     simulator = createSimulator(async () => {
-      const event = await store.appendDelivery(match)
+      const event = await store.appendDelivery(match, undefined, ai.enabled)
       hub.publish(event)
+      commentary.enqueue(event)
       scheduleSettlement()
       return event
     })
@@ -37,7 +45,7 @@ if (config.MONGODB_URI) {
   console.warn('MongoDB disabled for local health checks')
 }
 
-const server = createApp(config, simulator ? store : undefined, simulator).listen(config.PORT, error => {
+const server = createApp(config, simulator ? store : undefined, simulator, ai, notify).listen(config.PORT, error => {
   if (error) throw error
   if (simulator) scheduleSettlement()
   simulator?.start()
@@ -50,6 +58,8 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
     server.close()
     await simulator?.stop()
     await settlement
+    await commentary.drain()
+    console.log('AI usage', ai.usage)
     await mongoose.disconnect()
   })
 }

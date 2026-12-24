@@ -1,3 +1,4 @@
+import { Community } from './Community'
 import { useState } from 'react'
 import { Predictions } from './Predictions'
 import { Account, AuthPage, type User } from './Account'
@@ -22,6 +23,8 @@ function Feed({ balls }: { balls: Ball[] }) {
         <div className="grow">
           <p className="text-xs text-slate-500">Match {b.cycle} · Inn {b.innings} · {b.overs} ov</p>
           {b.bowler} to {b.striker}
+          <p className="mt-1 text-xs text-teal-800">{b.commentary ? 'AI · ' + b.commentary :
+            ['pending', 'running'].includes(b.commentaryStatus ?? '') ? 'AI commentary pending…' : 'AI commentary unavailable'}</p>
         </div>
         <strong>{b.total}/{b.wickets}</strong>
       </li>)}
@@ -37,7 +40,7 @@ export function App({ path = globalThis.location?.pathname } = {}) {
 
 function Dashboard() {
   const [user, setUser] = useState<User>()
-  const { status, match, balls, error, revision, reload } = useMatch('demo')
+  const { status, match, balls, messages, chatState, addMessage, error, revision, reload } = useMatch('demo')
   const score = match?.innings.at(-1)
   const recent = balls.filter(b => b.cycle === match?.cycle && b.innings === match.innings.length).slice(0, 6).reverse()
   return <main className="mx-auto max-w-5xl px-4 pb-12 sm:px-8">
@@ -65,6 +68,7 @@ function Dashboard() {
       </Card>
       <Predictions matchId={match.id} cycle={match.cycle} innings={match.innings.length}
         complete={!!match.result} last={balls[0]} revision={revision} user={user} />
+      <Community id={match.id} status={status} messages={messages} chatState={chatState} addMessage={addMessage} user={user} />
       <div className="mt-5 grid items-start gap-5 md:grid-cols-[1.15fr_1fr]">
         <Card className="p-5">
           <table>

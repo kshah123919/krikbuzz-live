@@ -8,7 +8,13 @@ type Innings = {
 }
 type State = { cycle: number; target: number | null; result: string | null; innings: Innings[] }
 type Match = State & { id: string; seq: number; teams: { name: string }[] }
+export type Message = { id: string; name: string; createdAt: string; text: string }
+export function mergeMessages(old: Message[], incoming: Message[]) {
+  return [...new Map([...old, ...incoming].map(m => [m.id, m])).values()]
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)).slice(-50)
+}
 export type Ball = {
+  commentary?: string; commentaryStatus?: string
   seq: number; cycle: number; innings: number; over: number; overs: string; outcome: string
   bowler: string; striker: string; runs: number; total: number; wickets: number
 }
@@ -18,7 +24,15 @@ export function sequence(last: number, next: number) {
   return next === last + 1 ? 'apply' : 'gap'
 }
 
+type Update = Pick<Ball, 'seq' | 'commentary' | 'commentaryStatus'>
+export function annotate(balls: Ball[], update: Update) {
+  return balls.map(ball => ball.seq === update.seq ? { ...ball, ...update } : ball)
+}
+
 export function useMatch(id: string) {
+  const [messages, setMessages] = useState<Message[]>([])
+  const [chatState, setChatState] = useState('Loading messages…')
+  function addMessage(message: Message) { setMessages(old => mergeMessages(old, [message])) }
   const [revision, setRevision] = useState(0)
   const [match, setMatch] = useState<Match>()
   const [balls, setBalls] = useState<Ball[]>([])
@@ -35,6 +49,37 @@ export function useMatch(id: string) {
     let cursor = 0
     let attempts = 0
     let initialized = false
+    const updates = new Map<number, Update>()
+    function applyUpdate(update: Update) {
+      updates.set(update.seq, update)
+      if (updates.size > 24) updates.delete(updates.keys().next().value!)
+      setBalls(old => annotate(old, update))
+    }
+    let historyRetry: number
+    async function syncExtras() {
+      clearTimeout(historyRetry)
+      const path = '/api/matches/' + id
+      try {
+        const { messages } = await json(path + '/chat')
+        if (abort.signal.aborted) return
+        setMessages(old => mergeMessages(old, messages))
+        setChatState('')
+      } catch {
+        if (abort.signal.aborted) return
+        setChatState('Chat history unavailable. Retrying…')
+        historyRetry = window.setTimeout(syncExtras, 10000)
+      }
+      try {
+        const { balls } = await json(path + '/balls?since=' + Math.max(0, cursor - 24))
+        if (abort.signal.aborted) return
+        for (const { seq, commentaryStatus, commentary } of balls) {
+          if (commentaryStatus === 'ready' || commentaryStatus === 'unavailable') {
+            applyUpdate({ seq, commentaryStatus, commentary })
+          }
+        }
+      } catch { /* Next reconnect restores missed commentary. */ }
+    }
+    setMessages([])
     setMatch(undefined)
     setBalls([])
     setStatus('Connecting')
@@ -76,6 +121,7 @@ export function useMatch(id: string) {
         setMatch(snapshot)
         setBalls(old => [...missed.reverse(), ...old].slice(0, 24))
         setRevision(n => n + 1)
+        syncExtras()
         setStatus('Updating via HTTP')
         polling = true
       } catch {
@@ -111,7 +157,7 @@ export function useMatch(id: string) {
           watchdog = window.setTimeout(() => ws.close(), 12000)
         }
         watchDelivery()
-        ws.onopen = () => setRevision(n => n + 1)
+        ws.onopen = () => { setRevision(n => n + 1); syncExtras() }
         ws.onclose = event => {
           if (abort.signal.aborted) return
           if (attempts === 0) console.warn('Match WebSocket closed', event.code, location.origin)
@@ -122,6 +168,8 @@ export function useMatch(id: string) {
           try {
             const { state, type, matchId, ...ball } = JSON.parse(event.data)
             if (matchId !== id) return
+            if (type === 'chat') return addMessage(ball.message)
+            if (type === 'commentary') return applyUpdate(ball)
             if (type === 'leaderboard') return setRevision(n => n + 1)
             if (type !== 'ball') return
             const action = sequence(cursor, ball.seq)
@@ -133,7 +181,7 @@ export function useMatch(id: string) {
             attempts = 0
             setStatus('Live')
             setMatch(old => ({ ...old!, ...state, seq: ball.seq }))
-            setBalls(old => [ball, ...old].slice(0, 24))
+            setBalls(old => [{ ...ball, ...updates.get(ball.seq) }, ...old].slice(0, 24))
           } catch {
             ws.close()
           }
@@ -148,6 +196,7 @@ export function useMatch(id: string) {
     connect()
     return () => {
       abort.abort()
+      clearTimeout(historyRetry)
       clearTimeout(timer)
       clearTimeout(watchdog)
       clearInterval(fallback)
@@ -155,5 +204,5 @@ export function useMatch(id: string) {
     }
   }, [id, retry])
 
-  return { match, balls, status, error, revision, reload: () => setRetry(n => n + 1) }
+  return { messages, chatState, addMessage, match, balls, status, error, revision, reload: () => setRetry(n => n + 1) }
 }

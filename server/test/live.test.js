@@ -1,3 +1,5 @@
+import jwt from 'jsonwebtoken'
+import { User } from '../src/user.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -11,15 +13,19 @@ import { ensureDemo, appendDelivery } from '../src/store.js'
 
 const uri = process.env.TEST_MONGODB_URI
 
-test('50 live clients, ten reconnects, multi-page cycle replay and process restart', {
+const options = {
   skip: !uri && 'Set TEST_MONGODB_URI', timeout: 45000
-}, async t => {
+}
+test('50 live clients, ten reconnects, multi-page cycle replay and process restart', options, t => benchmark(t, false))
+test('repeat 50-client benchmark with slow commentary and chat', options, t => benchmark(t, true))
+
+async function benchmark(t, loaded) {
   const db = 'live_test_' + randomUUID().replaceAll('-', '')
   const url = new URL(uri)
   url.pathname = '/' + db
   await mongoose.connect(url.href)
   let child
-  const fans = Array.from({ length: 50 }, () => ({ events: [] }))
+  const fans = Array.from({ length: 50 }, () => ({ events: [], chats: [], lines: [] }))
   async function stop() {
     if (child?.exitCode === null && !child.signalCode) {
       const exited = once(child, 'exit')
@@ -40,14 +46,19 @@ test('50 live clients, ten reconnects, multi-page cycle replay and process resta
     for (let i = 0; i < 10; i++) await appendDelivery(match, 'wicket')
     await appendDelivery(match, 'wide')
   }
+  const secret = randomUUID()
+  const fan = await User.create({ name: 'Jo', email: 'jo@example.org', passwordHash: randomUUID(), role: 'fan' })
+  const token = jwt.sign({}, secret, { issuer: 'krikbuzz', subject: fan.id, expiresIn: '1h' })
   const probe = createServer().listen(0, '127.0.0.1')
   await once(probe, 'listening')
   const port = probe.address().port
   await new Promise(resolve => probe.close(resolve))
   async function start() {
-    child = spawn(process.execPath, ['src/index.js'], {
+    const args = loaded ? ['--import', './fixtures/slow-provider.js'] : []
+    child = spawn(process.execPath, [...args, 'src/index.js'], {
       cwd: new URL('../', import.meta.url),
-      env: { ...process.env, MONGODB_URI: url.href, PORT: String(port) }
+      env: { ...process.env, JWT_SECRET: secret, AI_PROVIDER: loaded ? 'groq' : '', GROQ_API_KEY: 'test-only',
+        AI_DAILY_LIMIT: '100', MONGODB_URI: url.href, PORT: String(port) }
     })
     for await (const chunk of child.stdout) {
       if (chunk.toString().includes('API listening')) return
@@ -60,6 +71,8 @@ test('50 live clients, ten reconnects, multi-page cycle replay and process resta
     fan.socket = socket
     socket.on('message', data => {
       const ball = JSON.parse(data)
+      if (ball.type === 'chat') return fan.chats.push(ball.message.id)
+      if (ball.type === 'commentary') return fan.lines.push(ball)
       fan.events.push({ ...ball, latency: Date.now() - Date.parse(ball.createdAt) })
     })
     await once(socket, 'open')
@@ -76,7 +89,21 @@ test('50 live clients, ten reconnects, multi-page cycle replay and process resta
   await Promise.all(fans.map(connect))
   await waitFor(33)
   assert.equal(fans[0].events.at(-1).state.status, 'complete')
-  await waitFor(38)
+  async function sendChat() {
+    for (let i = 0; i < 5; i++) {
+      const res = await fetch('http://127.0.0.1:' + port + '/api/matches/demo/chat', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: 'Go team ' + i })
+      })
+      assert.equal(res.status, 201)
+      await sleep(1850)
+    }
+  }
+  await Promise.all([waitFor(38), loaded && sendChat()])
+  if (loaded) for (const fan of fans) {
+    assert.equal(new Set(fan.chats).size, 5)
+    assert.ok(fan.lines.length >= 3 && fan.lines.every(line => line.commentaryStatus === 'ready'))
+  }
   assert.equal(fans[0].events[33].cycle, 4)
   const samples = fans.flatMap(f => f.events.slice(33).map(b => b.latency)).sort((a, b) => a - b)
   const percentile = p => samples[Math.ceil(samples.length * p / 100) - 1]
@@ -94,4 +121,4 @@ test('50 live clients, ten reconnects, multi-page cycle replay and process resta
   await start()
   await Promise.all(fans.map(connect))
   await waitFor(42)
-})
+}

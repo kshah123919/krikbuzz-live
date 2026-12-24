@@ -82,8 +82,10 @@ export function attachHub(server, store, origin, heartbeatMs = 30000) {
   }, heartbeatMs)
   return {
     publish,
-    leaderboardChanged(matchId) {
-      const message = JSON.stringify({ type: 'leaderboard', matchId })
+    leaderboardChanged(matchId) { this.notify({ type: "leaderboard", matchId }) },
+    notify(event) {
+      const { matchId } = event
+      const message = JSON.stringify(event)
       for (const client of clients.values()) {
         const { socket } = client
         if (client.matchId !== matchId || socket.readyState !== WebSocket.OPEN) continue

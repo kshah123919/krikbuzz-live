@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Solo India AI Open Round 2 entry. Phase 5 adds next-over predictions and a live leaderboard. Live viewing stays public. See [requirements](REQUIREMENTS.md), [delivery order](PLAN.md), [architecture](ARCHITECTURE.md) and [contributor guidance](AGENTS.md).
+Solo India AI Open Round 2 entry. Phase 6 adds moderated chat, ball commentary and Ask the Match. Live viewing stays public. See [requirements](REQUIREMENTS.md), [delivery order](PLAN.md), [architecture](ARCHITECTURE.md) and [contributor guidance](AGENTS.md).
 
 ## One-command preview in GitHub Codespaces
 
@@ -51,7 +51,7 @@ JWT_SECRET=$(openssl rand -hex 32) MONGODB_URI=mongodb://127.0.0.1:27017/krikbuz
 
 The first command creates a local MongoDB container. For an existing stopped container use `docker start krik-phase1`. The second starts a separate API after connecting. Run only one simulator per database. Check for the connection message and request health on port 3001. Stop MongoDB with `docker stop krik-phase1` after stopping that API.
 
-AI_PROVIDER, GEMINI_API_KEY and GROQ_API_KEY are unused placeholders. Keep credentials in local .env or a deployment secret store. .gitignore excludes local environment files, keys, database files, dependencies and builds.
+Keep credentials in local .env or a deployment secret store. .gitignore excludes local environment files, keys, database files, dependencies and builds.
 
 ## Client files and direct dependencies
 
@@ -124,3 +124,24 @@ Open /dashboard as a guest to see the leaderboard. Sign in as a fan, choose 0-5,
 - GET /api/matches/:id/leaderboard returns public `{leaderboard:[{rank,userId,name,points,correct,settled}]}` across all demo cycles. A leaderboard WebSocket event triggers a refresh. Reconnecting also reloads results.
 
 Run one server per database. Its match queue orders submissions and deliveries, and MongoDB enforces unique picks. Startup retries pending results and rankings use stored awards. See [Phase 5 architecture](ARCHITECTURE.md#phase-5-walkthrough) for indexes and scaling limits. Run `TEST_MONGODB_URI=mongodb://127.0.0.1:27017 npm test` with a development MongoDB instance. Run `node --test scripts/preview.test.mjs` with preview ports free.
+
+## Phase 6 AI and fan chat
+
+Use the ignored root .env or Codespaces secrets and restart with `npm run preview`. Choose one row. Supply your own key on the server. Never use a VITE_ prefix.
+
+| AI_PROVIDER | Secret | Model setting and default |
+| --- | --- | --- |
+| gemini | GEMINI_API_KEY | GEMINI_MODEL=gemini-2.5-flash-lite |
+| groq | GROQ_API_KEY | GROQ_MODEL=llama-3.1-8b-instant |
+
+Check model availability, JSON support, pricing and your account quota first. Leaving AI_PROVIDER or its key blank disables generation. Chat reading, the live score and predictions remain available. Posting needs a moderation verdict. No fallback text is presented as generated commentary. Chat text and questions go to the selected provider, so avoid sending sensitive information.
+
+- GET /api/matches/:id/chat returns `{messages}` with up to 50 recent posts, oldest first. Guests may read.
+- POST /api/matches/:id/chat with a bearer token and `{"text":"What a fantastic six!"}` returns 201 with `{message}`. The rolling limit is five attempts per account in ten seconds, including rejected attempts.
+- POST /api/matches/:id/ask with `{"question":"Who is the highest run scorer?"}` returns 200 with `{"answer":"..."}`. Guests may ask. Ten attempts per connecting IP per minute. Try the six dashboard suggestions. The last over means the most recent completed over of the current innings.
+- Both inputs accept a single line of 1–300 characters after trimming. Errors use `{error}`. Expect 400 for malformed input, 401 for unauthenticated posting, 404 for unknown matches, 422 for blocked messages or unsupported questions, 429 for local throttling and 503 for AI failures. Wait before retrying.
+- The existing match socket also carries chat messages and commentary updates. See [Phase 6 walkthrough](ARCHITECTURE.md#phase-6-walkthrough) for event fields, restart behavior and limitations.
+
+**Budget before enabling continuous generation.** A 2.5-second cadence means 24 calls per minute, 1,440 per hour or 34,560 per day even with zero viewers. Allow additional calls for moderation (one per eligible post), Ask (up to two before retries) and transient retries. AI_DAILY_LIMIT defaults to 40000 attempts per process per UTC day across all features. Counters reset on restart. This is not a billing guarantee. Set provider-side spending limits and check request and token quotas. The app logs aggregate requests, reported tokens and failures at graceful shutdown. Costs depend on model input and output pricing. Quota exhaustion can leave gaps and block chat and questions.
+
+For verification run `TEST_MONGODB_URI=mongodb://127.0.0.1:27017 npm test`, `node --test scripts/preview.test.mjs` with preview ports free, then `npm run build`. AI tests use isolated deterministic providers. The second 50-client run delays commentary by 3.2 seconds and sends five moderated messages. To check a real provider, enable it in development, restart, watch for a line beside a new ball, send a respectful post, ask for the top scorer and compare against the indicated sequence. A passing mock test cannot verify provider credentials, classification quality or quotas.
