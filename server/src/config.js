@@ -2,6 +2,9 @@ import { z } from 'zod'
 
 const schema = z.object({
   AI_PROVIDER: z.enum(["", "gemini", "groq"]).default(""),
+  AI_FALLBACK_PROVIDER: z.enum(["", "gemini", "groq"]).default(""),
+  AI_FALLBACK_RPM: z.coerce.number().int().positive().default(30),
+  AI_FALLBACK_DAILY_LIMIT: z.coerce.number().int().positive().default(40000),
   GEMINI_API_KEY: z.string().trim().optional(),
   GROQ_API_KEY: z.string().trim().optional(),
   GEMINI_MODEL: z.string().regex(/^[a-zA-Z0-9._-]+$/).default("gemini-2.5-flash-lite"),
@@ -15,7 +18,9 @@ const schema = z.object({
     .refine(value => URL.canParse(value) && new URL(value).origin === value)
     .default('http://localhost:5173'),
   MONGODB_URI: z.string().regex(/^mongodb(?:\+srv)?:\/\/[^/\s]+\S*$/).optional()
-}).refine(env => env.NODE_ENV !== 'production' || !!env.MONGODB_URI,
+}).refine(env => !env.AI_FALLBACK_PROVIDER || (env.AI_PROVIDER && env.AI_PROVIDER !== env.AI_FALLBACK_PROVIDER &&
+  env[env.AI_FALLBACK_PROVIDER.toUpperCase() + "_API_KEY"]), { path: ["AI_FALLBACK_PROVIDER"] })
+  .refine(env => env.NODE_ENV !== 'production' || !!env.MONGODB_URI,
   { path: ['MONGODB_URI'] })
   .refine(env => env.NODE_ENV !== 'production' || !!env.JWT_SECRET, { path: ['JWT_SECRET'] })
 
