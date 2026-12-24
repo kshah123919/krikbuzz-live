@@ -1,7 +1,7 @@
 import { Ball } from './store.js'
 import { z } from 'zod'
 
-async function describe(ai, ball) {
+function choices(ball) {
   const { seq, cycle, innings, striker, bowler, total, wickets, overs, outcome, runs, state } = ball
   const context = { seq, cycle, innings, striker, bowler, total, wickets, overs, outcome,
     runs, target: state.target, result: state.result, team: state.innings[innings - 1].team }
@@ -22,73 +22,131 @@ async function describe(ai, ball) {
   // No retry on ambiguous provider failures: a paid generation may have completed.
   const starts = Object.fromEntries(openings.map((text, i) => ['start' + i, text]))
   const finishes = Object.fromEntries(endings.map((text, i) => ['end' + i, text]))
-  const { opening, ending } = await ai.run(
-    'Compose a short cricket commentary line. Choose the most relevant opening and ending by ID. ' +
-    'Prefer match results and chase context when relevant. Return JSON like {"opening":"start0","ending":"end0"}.',
-    { context, starts, finishes }, z.strictObject({
-      opening: z.enum(Object.keys(starts)), ending: z.enum(Object.keys(finishes))
-    }), 'commentary')
-  return starts[opening] + ' ' + finishes[ending]
+  return { context, starts, finishes }
 }
 
+async function describe(ai, balls) {
+  const deliveries = balls.map(choices)
+  const shape = {}
+  for (const { context, starts, finishes } of deliveries) {
+    shape['seq' + context.seq] = z.strictObject({
+      opening: z.enum(Object.keys(starts)), ending: z.enum(Object.keys(finishes))
+    })
+  }
+  const lines = await ai.run(
+    'Compose one cricket line for EACH delivery independently. Return a JSON object keyed by seq followed by ' +
+    'the sequence number, e.g. {"seq42":{"opening":"start0","ending":"end0"}}. Use only IDs from that ' +
+    'delivery. Prefer match results and chase context where available. Include every sequence exactly once.',
+    { deliveries }, z.strictObject(shape), 'commentary')
+  return new Map(deliveries.map(({ context, starts, finishes }) => {
+    const { opening, ending } = lines['seq' + context.seq]
+    return [context.seq, starts[opening] + ' ' + finishes[ending]]
+  }))
+}
+
+// Pending Ball records are the backlog. Keep only two batches in memory and
+// never drop an older sequence just because a provider is cooling down.
 export function commentaryQueue(ai, notify) {
-  const queue = []
+  const { size, waitMs } = ai.batching
   const active = new Set()
-  async function finish(key, status, commentary) {
-    const result = await Ball.updateOne(key, { $set: { commentaryStatus: status, commentary } })
-    if (result.modifiedCount) notify({ type: 'commentary', matchId: key.matchId, seq: key.seq,
-      commentaryStatus: status, commentary })
+  let matchId, timer, scanning, requested = false, stopped = false, flushing = false
+  let through = 0
+  let pausedUntil = 0
+
+  async function finish(ball, commentaryStatus, commentary) {
+    const { matchId, seq } = ball
+    const result = await Ball.updateOne({ matchId, seq, commentaryStatus: 'running' },
+      { $set: { commentaryStatus, commentary } })
+    if (result.modifiedCount) notify({ type: 'commentary', matchId, seq, commentaryStatus, commentary })
   }
 
-  async function work({ matchId, seq }) {
-    const key = { matchId, seq }
-    const ball = await Ball.findOneAndUpdate({ ...key, commentaryStatus: 'pending' },
-      { $set: { commentaryStatus: 'running' } }).select('+state').lean()
-    if (!ball) return
-    let line
+  async function work(balls) {
+    let lines
+    let status = 'ready'
     try {
-      line = await describe(ai, ball)
+      lines = await describe(ai, balls)
     } catch (error) {
-      // A job waiting for quota has no ambiguous in-flight generation.
-      if (error.reason === 'shutdown') return finish({ ...key, commentaryStatus: 'running' }, 'pending')
+      const reason = error.reason ?? 'unknown'
+      const defer = reason === 'shutdown' || reason === 'queue_full' || reason === 'quota_deferred'
+      status = defer ? 'pending' : 'unavailable'
+      if (defer) pausedUntil = Math.max(pausedUntil, error.retryAt || Date.now() + 5000)
+      console.warn('Commentary batch', { matchId, seq: balls.map(b => b.seq), status, reason })
     }
-    await finish({ ...key, commentaryStatus: 'running' }, line ? 'ready' : 'unavailable', line)
+    for (const ball of balls) await finish(ball, status, lines?.get(ball.seq))
   }
 
-  function pump() {
-    while (queue.length && active.size < 2) {
-      const job = work(queue.shift()).catch(() => console.error('Commentary storage failed.'))
+  function wake(ms) {
+    clearTimeout(timer)
+    timer = setTimeout(pump, ms)
+  }
+
+  async function scan() {
+    while (!stopped && active.size < 2) {
+      if (pausedUntil > Date.now()) return wake(pausedUntil - Date.now())
+      const filter = { matchId, commentaryStatus: 'pending', seq: { $lte: through } }
+      const balls = await Ball.find(filter).select('+state').sort({ seq: 1 }).limit(size).lean()
+      if (!balls.length || stopped) return
+      const remaining = balls[0].createdAt.getTime() + waitMs - Date.now()
+      if (!flushing && balls.length < size && remaining > 0) return wake(remaining)
+      const claimed = []
+      for (const ball of balls) {
+        const result = await Ball.updateOne({ matchId, seq: ball.seq, commentaryStatus: 'pending' },
+          { $set: { commentaryStatus: 'running' } })
+        if (result.modifiedCount) claimed.push(ball)
+      }
+      if (!claimed.length) continue
+      const job = work(claimed).catch(() => console.error('Commentary storage failed', claimed.map(b => b.seq)))
         .finally(() => { active.delete(job); pump() })
       active.add(job)
     }
   }
-  function enqueue({ matchId, seq }) {
+
+  function pump() {
+    if (stopped || !ai.enabled || !matchId) return
+    if (scanning) { requested = true; return }
+    clearTimeout(timer)
+    scanning = scan().catch(() => {
+      console.error('Commentary queue read or claim failed. Retrying.')
+      pausedUntil = Date.now() + 5000
+      wake(5000)
+    }).finally(() => {
+      scanning = undefined
+      if (requested) { requested = false; pump() }
+    })
+  }
+
+  function enqueue(event) {
     if (!ai.enabled) return
-    if (queue.length >= 12) {
-      finish({ matchId, seq, commentaryStatus: 'pending' }, 'unavailable')
-        .catch(() => console.error('Commentary overflow update failed.'))
-      return
-    }
-    queue.push({ matchId, seq })
+    matchId ??= event.matchId
+    if (matchId !== event.matchId) throw new Error('Use a separate commentary queue per match')
+    through = Math.max(through, event.seq)
     pump()
   }
-  async function recover(matchId) {
-    // A previous worker may already have paid for a running request.
-    await Ball.updateMany({ matchId, commentaryStatus: ai.enabled ? 'running' : { $in: ['pending', 'running'] } },
+
+  async function recover(id) {
+    matchId = id
+    // An interrupted in-flight generation may already have been billed.
+    const result = await Ball.updateMany({ matchId, commentaryStatus: 'running' },
       { $set: { commentaryStatus: 'unavailable' } })
-    if (!ai.enabled) return
-    const pending = await Ball.find({ matchId, commentaryStatus: 'pending' }).sort({ seq: -1 }).limit(12).lean()
-    if (pending.length === 12) await Ball.updateMany({ matchId, commentaryStatus: 'pending', seq: { $lt: pending.at(-1).seq } },
-      { $set: { commentaryStatus: 'unavailable' } })
-    pending.reverse().forEach(enqueue)
+    if (result.modifiedCount) console.warn('Interrupted commentary', { matchId, count: result.modifiedCount })
+    const last = await Ball.findOne({ matchId }).sort({ seq: -1 }).select('seq').lean()
+    through = last?.seq ?? 0
+    pump()
   }
+
   async function drain() {
-    while (active.size) await Promise.all(active)
+    flushing = true
+    pump()
+    while (scanning || active.size) await Promise.all([scanning, ...active])
+    flushing = false
   }
-  function stop() {
-    queue.length = 0 // unclaimed work remains pending in MongoDB
+
+  async function stop() {
+    stopped = true
+    clearTimeout(timer)
     ai.close()
-    return drain()
+    await drain()
+    clearTimeout(timer)
   }
   return { enqueue, recover, drain, stop }
 }

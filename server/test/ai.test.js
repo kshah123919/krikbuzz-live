@@ -56,16 +56,16 @@ test('chat, commentary and Ask with MongoDB and native WebSockets', { skip: !uri
   let fabricate = false
   let generations = 0
   let hold
-  const ai = createAI(config, async (_, options) => {
+  const ai = createAI({ ...config, COMMENTARY_MAX_WAIT_MS: 50 }, async (_, options) => {
     const data = JSON.parse(JSON.parse(options.body).messages[1].content)
     if (data.text === 'offline') throw new Error(config.GROQ_API_KEY)
     if (data.text) return groq({ verdict: data.text === 'abuse' ? 'block' : 'allow' })
     if (data.question) return groq(fabricate ? { line: '999 runs' } : { choice: 'answer0' })
-    if (data.context.seq) {
+    if (data.deliveries[0].context.seq) {
       generations++
-      if (data.context.seq === 1) await new Promise(resolve => { hold = resolve })
+      if (data.deliveries[0].context.seq === 1) await new Promise(resolve => { hold = resolve })
     }
-    return groq(fabricate ? { line: 'Someone hit 999 runs!' } : { opening: 'start0', ending: 'end0' })
+    return groq(fabricate ? { line: 'Someone hit 999 runs!' } : Object.fromEntries(data.deliveries.map(d => ['seq' + d.context.seq, { opening: 'start0', ending: 'end0' }])))
   })
   const notify = event => hub.notify(event)
   const server = createApp(config, store, undefined, ai, notify).listen(0, '127.0.0.1')
