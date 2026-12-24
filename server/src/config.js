@@ -2,6 +2,12 @@ import { z } from 'zod'
 
 const schema = z.object({
   AI_PROVIDER: z.enum(["", "gemini", "groq"]).default(""),
+  COMMENTARY_BATCH_SIZE: z.coerce.number().int().min(3).max(5).default(4),
+  COMMENTARY_MAX_WAIT_MS: z.coerce.number().int().min(10).max(60000).default(8500),
+  AI_TPM: z.coerce.number().int().positive().default(30000),
+  AI_DAILY_TOKENS: z.coerce.number().int().positive().default(30000000),
+  AI_FALLBACK_TPM: z.coerce.number().int().positive().default(30000),
+  AI_FALLBACK_DAILY_TOKENS: z.coerce.number().int().positive().default(30000000),
   AI_FALLBACK_PROVIDER: z.enum(["", "gemini", "groq"]).default(""),
   AI_FALLBACK_RPM: z.coerce.number().int().positive().default(30),
   AI_FALLBACK_DAILY_LIMIT: z.coerce.number().int().positive().default(40000),

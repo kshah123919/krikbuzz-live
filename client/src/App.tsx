@@ -24,7 +24,7 @@ function Feed({ balls }: { balls: Ball[] }) {
           <p className="text-xs text-slate-500">Match {b.cycle} · Inn {b.innings} · {b.overs} ov</p>
           {b.bowler} to {b.striker}
           <p className="mt-1 text-xs text-teal-800">{b.commentary ? 'AI · ' + b.commentary :
-            ['pending', 'running'].includes(b.commentaryStatus ?? '') ? 'AI commentary pending…' : 'AI commentary unavailable'}</p>
+            ['pending', 'running'].includes(b.commentaryStatus ?? '') ? 'Generating commentary…' : 'AI commentary unavailable'}</p>
         </div>
         <strong>{b.total}/{b.wickets}</strong>
       </li>)}
