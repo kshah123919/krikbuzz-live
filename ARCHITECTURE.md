@@ -8,10 +8,6 @@ Node loads root environment settings before Express starts. Zod validates the po
 
 Express allows browser access from the configured origin, limits JSON bodies to 32 KiB and returns generic JSON errors. CORS is a browser policy. Future protected routes must verify identity and roles independently.
 
-## Approved boundaries for later phases
-
-- Select Gemini or Groq through server configuration. Generate commentary asynchronously. Compute statistics including top scorer deterministically in MongoDB and refuse unsupported questions.
-
 ## Phase 2 technical walkthrough
 
 ### From startup to one ball
@@ -69,3 +65,39 @@ This is one in-process hub. At high fan counts, per-client JSON serialization, r
 4. After publishing a committed ball, the server schedules a background pass over pending groups. Startup does the same. A running pass suppresses overlap and the next delivery retries outstanding work. Six legal balls or an innings ending makes a result final. Sum Ball.runs through the observed sequence, including extras and wicket deliveries. For early endings we score the actual partial over and void targets with no deliveries.
 5. Bucket distance 0, 1 or 2 earns 10, 3 or 0. Each update requires pending status. After a crash the remaining pending rows can finish without changing earlier awards. The board aggregates settled records across cycles and ranks by points descending, correct picks descending and user ID ascending. No separate counter can be incremented twice.
 6. A changed pass sends `{"type":"leaderboard","matchId":"demo"}` to match subscribers outside the ball sequence. The client reloads the board and signed-in fan's picks on notification and reconnect. No private picks travel over the public socket. Results can lag delivery and bucket writes are individually visible. Full aggregation and fan-by-fan HTTP refreshes suit the demo. Larger audiences would need cached rankings and coordinated writers.
+
+## Phase 6 walkthrough
+
+### Provider boundary
+
+ai.js selects a fixed Gemini or Groq HTTPS endpoint, keeps credentials in request headers, rejects redirects and gives each attempt six seconds. At most six requests run concurrently. Interactive tasks can retry a 5xx once after 200 ms. A provider 429 starts a shared cooldown using Retry-After seconds or a 60-second default. Timeouts, malformed JSON, invalid schemas and exhaustion become sanitized unavailability. Request and reported token counters are process-local. See the README for daily cost planning.
+
+### Fan chat
+
+1. Verify the JWT and current account. Record attempts in a sliding ten-second window keyed by account across matches. The sixth receives 429. Use the same rolling approach with a separate IP budget for questions.
+2. Check the match and trimmed text. Reject obvious instruction overrides. Pass text separately as untrusted JSON to the moderation model. Only an exact allow verdict can proceed. Block returns 422. Invalid or unavailable moderation returns 503. No rejected text enters chat storage or fan-out. A model can still misclassify content or miss novel injections.
+3. Store Chat with MongoDB _id, matchId, userId, name, text and createdAt. The compound index (matchId, createdAt descending, _id descending) serves the latest 50. Publish only id, matchId, name, text and createdAt. React renders plain text nodes.
+4. On opening the match socket, reload recent history and merge by message ID, including HTTP echoes and concurrent broadcasts. A disconnect longer than 50 posts can omit older messages. A manual resubmission is a new message.
+
+### Commentary and replay
+
+A Ball insert includes commentaryStatus pending when configured, otherwise unavailable. Immediately after publishing the committed ball, enqueue its matchId and seq. Two workers take up to 12 waiting jobs. Overflow becomes unavailable. A conditional MongoDB transition from pending to running claims each job. The existing unique (matchId, seq) identifies the line. A (matchId, commentaryStatus, seq descending) index supports startup recovery.
+
+Workers send the delivery, players, outcome, score, overs and match context. The model composes one line by combining a verified opening and ending. The server checks the entire returned sentence against legal combinations, so new names, extra events and invented statistics fail validation. This restriction reduces variety and may reject otherwise valid paraphrases. No model output means no generated line. There is no retry for a potentially paid commentary request. Startup resumes the newest 12 pending jobs and retires interrupted running claims as unavailable. A storage failure may leave work unresolved until restart.
+
+The existing match socket adds two event shapes.
+
+- `{type:"chat", matchId, message}` carries the saved public message.
+- `{type:"commentary", matchId, seq, commentaryStatus, commentary?}` patches one ball after the update is stored. Final status is ready or unavailable. The browser shows pending for pending and running.
+
+Only ball events move the replay cursor. Commentary can complete out of order. The browser keys updates by sequence and reloads the last 24 records on open to repair missed annotations. HTTP fallback also refreshes history. Older documents without a status display unavailable.
+
+### Ask the Match
+
+The server screens for a supported single question. The model classifies its intent separately from the data query. A mismatch, unsupported intent or missing evidence returns 422. Read the latest majority-committed scorecard from MongoDB. Match leaders include ties across both innings. Sum batter fours and sixes for boundaries. Use the engine's legal-ball run rate and subtract the current score from the chase target. For the previous completed over, read that cycle and innings through the same sequence, including extras. No model writes queries or calculates numbers.
+
+A second generation combines only verified wording for the chosen fact with a cycle, innings and sequence stamp. Its output passes the same whole-line validation as commentary. A stale answer remains identifiable by its sequence. Classification can misunderstand a question and conservative English matching can refuse valid paraphrases. Questions and chat use separate prompts and neither is included in commentary.
+
+### At 100,000 fans
+
+Generate once per ball and distribute the stored result. Today a single process owns the simulator, socket registry, request budgets and queue. First measure outbound bandwidth, per-socket serialization and synchronized history and ranking reads. Cache public snapshots and serialized frames, paginate rankings, shard socket fan-out through pub/sub, coordinate a single simulator writer, move rate limits and budgets to shared storage, and use durable workers with claims and provider-side spend caps. Monitor delivery percentiles, queue age, moderation failures and cost per task. These scaling changes are outside this phase.
