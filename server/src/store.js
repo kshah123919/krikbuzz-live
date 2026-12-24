@@ -11,6 +11,7 @@ export const Match = mongoose.model('Match', new Schema({
 const ballSchema = new Schema({
   matchId: { type: String, required: true },
   seq: { type: Number, required: true, min: 1, validate: Number.isSafeInteger },
+  commentaryStatus: String, commentary: String,
   cycle: Number, innings: Number, over: Number,
   striker: String, nonStriker: String, bowler: String,
   outcome: String, legal: Boolean, wicket: Boolean, freeHit: Boolean,
@@ -21,6 +22,7 @@ const ballSchema = new Schema({
 }, { versionKey: false, bufferCommands: false })
 ballSchema.index({ matchId: 1, seq: 1 }, { unique: true })
 ballSchema.index({ matchId: 1, cycle: 1, innings: 1, over: 1 })
+ballSchema.index({ matchId: 1, commentaryStatus: 1, seq: -1 })
 export const Ball = mongoose.model('Ball', ballSchema)
 
 export async function ensureDemo() {
@@ -62,15 +64,15 @@ export async function withMatchWrite(id, operation) {
   }
 }
 
-export function appendDelivery(match, outcome = randomOutcome()) {
-  return withMatchWrite(match._id, () => persist(match, outcome))
+export function appendDelivery(match, outcome = randomOutcome(), commentaryEnabled = false) {
+  return withMatchWrite(match._id, () => persist(match, outcome, commentaryEnabled))
 }
 
-async function persist(match, outcome) {
+async function persist(match, outcome, commentaryEnabled) {
   // Re-read on every tick, including after a restart or an ambiguous write error.
   const last = await latest(match)
   const { ball, state } = deliver(match.teams, last.state, outcome)
-  const event = { matchId: match._id, seq: last.seq + 1, ...ball }
+  const event = { matchId: match._id, seq: last.seq + 1, ...ball, commentaryStatus: commentaryEnabled ? 'pending' : 'unavailable' }
   const saved = await new Ball({ ...event, state }).save({ w: 'majority', j: true })
   return { ...event, state, createdAt: saved.createdAt }
 }
