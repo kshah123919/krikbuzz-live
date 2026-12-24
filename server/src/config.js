@@ -1,6 +1,12 @@
 import { z } from 'zod'
 
 const schema = z.object({
+  AI_PROVIDER: z.enum(["", "gemini", "groq"]).default(""),
+  GEMINI_API_KEY: z.string().trim().optional(),
+  GROQ_API_KEY: z.string().trim().optional(),
+  GEMINI_MODEL: z.string().regex(/^[a-zA-Z0-9._-]+$/).default("gemini-2.5-flash-lite"),
+  GROQ_MODEL: z.string().regex(/^[a-zA-Z0-9._/-]+$/).default("llama-3.1-8b-instant"),
+  AI_DAILY_LIMIT: z.coerce.number().int().positive().default(40000),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   JWT_SECRET: z.string().trim().min(32).optional(),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
