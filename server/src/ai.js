@@ -117,7 +117,8 @@ export function createAI(config, request = fetch, timeout = 8000) {
       }
     } catch (error) {
       if (error instanceof Unavailable) throw error
-      return fail(['TimeoutError', 'AbortError'].includes(error.name) ? 'timeout' : reason)
+      if (['EAI_AGAIN', 'ENOTFOUND'].includes(error?.cause?.code)) return fail('dns_lookup_failed')
+      return fail(['TimeoutError', 'AbortError'].includes(error?.name) ? 'timeout' : reason)
     } finally {
       active--
     }
