@@ -1,5 +1,5 @@
 import { Ball } from './store.js'
-import { compose } from './ask.js'
+import { z } from 'zod'
 
 async function describe(ai, ball) {
   const { seq, cycle, innings, striker, bowler, total, wickets, overs, outcome, runs, state } = ball
@@ -20,7 +20,15 @@ async function describe(ai, ball) {
   else if (innings === 2) endings.push((state.target - total) + ' more needed.')
   else if (state.target) endings.push('Target set at ' + state.target + '.')
   // No retry on ambiguous provider failures: a paid generation may have completed.
-  return compose(ai, context, openings, endings, false)
+  const starts = Object.fromEntries(openings.map((text, i) => ['start' + i, text]))
+  const finishes = Object.fromEntries(endings.map((text, i) => ['end' + i, text]))
+  const { opening, ending } = await ai.run(
+    'Compose a short cricket commentary line. Choose the most relevant opening and ending by ID. ' +
+    'Prefer match results and chase context when relevant. Return JSON like {"opening":"start0","ending":"end0"}.',
+    { context, starts, finishes }, z.strictObject({
+      opening: z.enum(Object.keys(starts)), ending: z.enum(Object.keys(finishes))
+    }), 'commentary')
+  return starts[opening] + ' ' + finishes[ending]
 }
 
 export function commentaryQueue(ai, notify) {

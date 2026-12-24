@@ -132,7 +132,7 @@ Use the ignored root .env or Codespaces secrets and restart with `npm run previe
 | AI_PROVIDER | Secret | Model setting and default |
 | --- | --- | --- |
 | gemini | GEMINI_API_KEY | GEMINI_MODEL=gemini-2.5-flash-lite |
-| groq | GROQ_API_KEY | GROQ_MODEL=llama-3.1-8b-instant |
+| groq | GROQ_API_KEY | GROQ_MODEL=openai/gpt-oss-20b |
 
 Check model availability, JSON support, pricing and your account quota first. Leaving AI_PROVIDER or its key blank disables generation. Chat reading, the live score and predictions remain available. Posting needs a moderation verdict. No fallback text is presented as generated commentary. Chat text and questions go to the selected provider, so avoid sending sensitive information.
 
