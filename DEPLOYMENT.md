@@ -1,4 +1,4 @@
-# Phase 8 deployment guide
+# ₹0 deployment guide
 
 Preparation only. Keep the repository private. Confirm capacity, cost and permission to deploy before connecting a Git provider or clicking Create. Linking a repository can trigger a deployment immediately.
 
@@ -6,22 +6,26 @@ Preparation only. Keep the repository private. Confirm capacity, cost and permis
 
 Use one always-on Node 24 process and one Vercel static site. Serve HTTPS and native WebSocket upgrades on the same backend port. Vercel serves React routes, with the browser connecting directly to the API. The backend owns the simulator, writes, socket subscriptions, quota counters and settlement. A second process, including a Codespace pointed at production Atlas, can advance the same match and break ordering. Disable autoscaling, automatic deploys and preview backends. Stop the old writer before starting a replacement, including during rolling updates. Expect a short reconnect window.
 
-| Option | Suitability |
-| --- | --- |
-| [Render paid web service](https://render.com/pricing) | Simple managed option with [native WebSockets](https://render.com/docs/websocket). Budget roughly US$7/month for entry compute, plus transfer and data. Check outbound IP ranges and how to stop the old instance before a rollout. |
-| [Render free](https://render.com/docs/free) | Idle spin-down makes it unsuitable for an unattended match. Internal ticks do not guarantee an awake instance. |
-| [Small VPS](https://www.digitalocean.com/pricing/droplets) | Roughly US$6–12/month for a small VM. A fixed IP simplifies Atlas allowlisting. Run the container under restart supervision behind Caddy with TLS and WebSocket upgrades. You manage patching and monitoring. |
-| [Oracle Always Free](https://www.oracle.com/cloud/free/) | Potential zero-cost VM if available. Capacity and idle reclamation make contest availability uncertain. |
-| [Vercel Hobby](https://vercel.com/docs/plans/hobby) | Consider for the static client if eligibility, private Git access, bandwidth and competition use fit the plan. |
+### Hosting under a strict ₹0 budget
 
-Indicative budgets only. Current rates and account limits could not be checked from the build environment. Check taxes, bandwidth, database capacity, AI spend and any static outbound IP fees. Do not use artificial keep-alives. Choose regions close to Atlas and Indian fans.
+The most practical candidate is **an existing university or student lab Linux machine with permission for continuous use**, power, internet, a stable allowed outbound address and a public TLS ingress already included. Run Node and Ollama on the same host with a reverse proxy for HTTPS and WSS. Plan for 8 GB RAM and several CPU cores as a starting test size for a small quantized model. Measure contention under 50 clients before accepting the host. Obtain approval for external access, private credentials, data handling and uninterrupted use through January 31. An ordinary sleeping laptop cannot meet this requirement.
+
+| Option | Free eligibility and capacity | Uptime and suitability |
+| --- | --- | --- |
+| [Oracle Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) | Historically up to 4 Arm OCPUs and 24 GB aggregate on A1, subject to current tenancy quota, region, identity and card verification. | Full VM supports Node, native WS, TLS and loopback inference. Free shape availability and idle reclamation are risks. Verify current grants, never select billable resources or rely on trial credits. |
+| [Render Free](https://render.com/docs/free) | Historically 512 MB, 0.1 CPU and 750 free instance hours per workspace/month. Check account eligibility, remaining hours and egress. | Supports WebSockets but can sleep after 15 minutes without qualifying inbound traffic. Internal simulator ticks do not guarantee uptime. Too small for a local LLM. |
+| [GitHub Codespaces](https://docs.github.com/en/codespaces/setting-your-user-preferences/setting-your-timeout-period-for-github-codespaces) | A typical two-core machine has 8 GB. Personal free hours are metered. | Development only. GitHub documents a 30-minute default idle timeout and maximum session lifetime of 12 hours. |
+| [Hugging Face Spaces](https://huggingface.co/docs/hub/spaces-overview) | Free CPU Basic has 2 vCPU, 16 GB RAM and ephemeral disk. | [Sleeps after 48 inactive hours](https://huggingface.co/docs/hub/spaces-gpus). Only outbound ports 80, 443 and 8080 are allowed. This rules out ordinary direct Atlas connections. |
+| [Vercel Hobby](https://vercel.com/docs/plans/hobby) | Static React client only, subject to personal noncommercial eligibility, Git integration and transfer limits. | Keep Node, WebSockets and the simulator on the persistent host. Do not use a scheduled serverless function to emulate a persistent process. |
+
+GitHub and Hugging Face restrictions were checked in their published documentation sources. The direct Oracle and Render documentation pages returned HTTP 403 here. Their figures are planning references requiring confirmation before signup. No account eligibility or public uptime was tested. Avoid synthetic keep-alives, billing upgrades and services requiring overage charges. If no suitable host is available, uninterrupted public availability cannot be guaranteed for ₹0.
 
 ## Manual setup after approval
 
 1. Reserve stable frontend and backend hostnames. Confirm the storage and Groq budgets below. Stop other writers. Add only the backend's documented egress IPs to Atlas network access. Keep the working restricted readWrite account, database path `/krikbuzz` and existing URI options. Never allow the whole internet.
-2. Configure a single Docker web service from the approved revision at repository root. Use the supplied Dockerfile, host-provided PORT, health path `/api/health`, TLS and WebSocket upgrades on `/ws`. Alternatively use Node 24, `npm ci --workspace server --omit=dev` and `node server/src/index.js`. Set the server variables below in encrypted settings. Start manually. Check for MongoDB connected and a rising demo sequence at `/api/matches`. Health is process liveness only.
+2. For local inference prefer native Node on the approved machine. For a containerized API, configure a single Docker web service from the approved revision at repository root. Use the supplied Dockerfile, host-provided PORT, health path `/api/health`, TLS and WebSocket upgrades on `/ws`. Alternatively use Node 24, `npm ci --workspace server --omit=dev` and `node server/src/index.js`. Set the server variables below in encrypted settings. Start manually. Check for MongoDB connected and a rising demo sequence at `/api/matches`. Health is process liveness only.
 3. Configure Vercel at the repository root with Node 24 and the checked-in `vercel.json`. Set **only** `VITE_API_ORIGIN=https://api.example.com` to the real public backend origin. No path or trailing slash. Build the approved revision. Redeploy the client when this value changes. Avoid preview URLs for production access. Only the configured frontend origin receives CORS permission and browser WebSocket upgrades.
-4. Open the canonical site in a fresh browser. Check login, guest access and refreshing /dashboard. Verify OPTIONS and authenticated API calls, a 101 upgrade to `wss://api.example.com/ws?matchId=demo&since=...`, rising sequences, and catch-up after briefly disconnecting. Check a prediction, moderated chat, a grounded answer and commentary using test accounts. Confirm the sequence resumes after one controlled restart. Keep alerts on sequence age, Atlas size, AI backlog, 429s and service availability through January 31. Roll back by stopping the writer and starting the previous approved image with the same settings and database.
+4. Open the canonical site in a fresh browser. Check login, guest access and refreshing /dashboard. Verify OPTIONS and authenticated API calls, a 101 upgrade to `wss://api.example.com/ws?matchId=demo&since=...`, rising sequences, and catch-up after briefly disconnecting. Check a prediction, moderated chat, a grounded answer and commentary using test accounts. Confirm the sequence resumes after one controlled restart. Keep alerts on sequence age, Atlas size, AI backlog, 429s and service availability through January 31. Back up before launch. After v1 compact writes begin, roll back only to a v1-aware reader. The Phase 8 binary cannot interpret new rows.
 
 | Server setting | Value |
 | --- | --- |
@@ -29,7 +33,8 @@ Indicative budgets only. Current rates and account limits could not be checked f
 | CLIENT_ORIGIN | Exact canonical HTTPS frontend origin, e.g. `https://fans.example.com`. No trailing slash, wildcard or path. |
 | TRUST_PROXY_HOPS | Default 0. Use 1 only with one trusted proxy that sets or appends the real client IP and blocks direct backend access. Verify IP-based throttling. Other topologies need a reviewed proxy policy. |
 | MONGODB_URI, JWT_SECRET | Existing Atlas secret and stable high-entropy signing secret of at least 32 characters. Never set these on Vercel. |
-| AI_PROVIDER, GROQ_MODEL, GROQ_API_KEY | groq, openai/gpt-oss-20b, existing server secret |
+| AI_PROVIDER, OLLAMA_MODEL | ollama and qwen2.5:1.5b for the local candidate. No cloud key needed. |
+| GROQ_MODEL, GROQ_API_KEY | Only for limited AI_PROVIDER=groq testing. Keep the existing server secret. |
 | AI_RPM, AI_DAILY_LIMIT, AI_TPM, AI_DAILY_TOKENS | Set each to the lower of the account limit and the approved budget. Defaults are local safeguards only. |
 | COMMENTARY_BATCH_SIZE, COMMENTARY_MAX_WAIT_MS | 4 and 8500, or 5 and at least 10500 to reduce request count |
 | AI_FALLBACK_PROVIDER, GEMINI_FALLBACK_VERIFIED | Empty and false pending independent verification |
@@ -38,36 +43,47 @@ Local Codespaces development retains `npm run preview`, same-origin API paths an
 
 ## Atlas capacity through January 31, 2027
 
-**512 MB is insufficient.** One delivery every 2.5 seconds produces 24/minute or 34,560/day without viewers. The end boundary is February 1 at 00:00 in the same time zone. These are full-day conservative estimates excluding admin deliveries, prior data and other collections.
+**The new deliveries fit in 512 MB under the sample assumptions.** This excludes existing data, other collections, manual deliveries and operating margin. Atlas was not queried. Check current usage before committing to the free tier.
 
-| First day in December 2026 | Days including Jan 31 | Deliveries | Estimated ball data plus indexes |
+| First full day in December 2026 | Days including Jan 31 | At 2.5 seconds/ball | New ball data plus indexes |
 | --- | ---: | ---: | ---: |
-| 25 | 38 | 1,313,280 | 3.64 GB |
-| 26 | 37 | 1,278,720 | 3.55 GB |
+| 25 | 38 | 1,313,280 | 290.47 MB |
+| 26 | 37 | 1,278,720 | 282.83 MB |
 
-Reproduce with `node server/checks/storage.js` using local MongoDB 8 on port 27017. It generates a unique local scratch database and removes only that scratch database. It never reads MONGODB_URI. One 20,000-ball sample reached cycle 78 with 60 bytes of placeholder text per commentary. Mean uncompressed BSON was 2,731.7 bytes, including 2,326.5 bytes of state. Four indexes added about 42.6 allocated bytes per ball after a checkpoint. This is a local estimate of [Atlas storage usage](https://www.mongodb.com/docs/atlas/reference/free-shared-limitations/), not a measurement of the existing cluster. Index packing, commentary lengths and match distribution vary.
+Run `node server/checks/storage.js` with MongoDB 8 on loopback port 27017. This creates and removes only a uniquely named scratch database. It never reads the Atlas secret. The repeat benchmark inserted 20,000 simulated deliveries reaching cycle 79, transitioned every row through pending, running and ready with a synthetic selection ID, then waited 65 seconds for a WiredTiger checkpoint. No model or published content was involved.
 
-Multiply 95.88 MB by remaining days and add **existing usage**, fan data, predictions, chat, indexes and safety margin. Empty 512 MB lasts about 5.34 days (512 MiB about 5.60). Check the Atlas metrics now. For the current schema consider [Atlas Flex](https://www.mongodb.com/pricing) if its current capacity and traffic limits fit. Even a 5 GB allowance leaves only about 1.36 GB for everything else over 38 days. Prefer more headroom if traffic is uncertain. Check growth daily and alert at 70% and 85%. Do not rely on disk compression or TTL deletion.
+- Mean BSON data was 178.58 bytes including 8.75 bytes of compressed checkpoints per delivery. Four indexes added 42.60 allocated bytes per delivery. Total **221.18 bytes** versus 2,774.25 previously, a 92% reduction. A separate direct-insert sample measured 221.27 bytes.
+- Use decimal MB for planning. Daily growth is 34,560 × 221.181 bytes or 7.64 MB. For 38 days, 221.53 MB remains for all prior data, chat, predictions, users and headroom. Reserving 20% of the cluster leaves about 119 MB for existing and other data. A 250-byte stress scenario requires 328.32 MB for new deliveries alone.
+- [Atlas free limits](https://www.mongodb.com/docs/atlas/reference/free-shared-limitations/) also include operations and bandwidth. Local index allocation and compression can differ. Check actual data and index size daily, including the first full day. Review at 70% and 85% usage. Avoid frequent complete history downloads. No TTL, pruning or migration is included. Do not run two writers.
+- Older rows keep their full scorecards. The new format retains scoring fields, outcome, timestamps and durable commentary status. Every 64th block boundary carries a compressed checkpoint. See [recovery and compatibility](ARCHITECTURE.md#compact-journal-version-1).
 
-### Lower-storage alternative requiring separate review
+## AI feasibility and verification
 
-Removing every state snapshot alone still costs approximately 588 MB over 38 days. A remaining budget of 512 MB gives only 390 bytes/ball before any other data. Aim below 250 bytes amortized and measure again before relying on this option.
+M6 requires one model-generated line from each ball. The engine does not manufacture a line when the provider is absent. It supplies only valid wording options derived from recorded facts. The model composes by choosing opening and ending IDs per unique sequence, then the server validates, persists and replays the selection. This is constrained composition with reusable phrases. It does not generate unrestricted prose. Confirm this interpretation with judges if they require free-form generation. A cached phrase chosen without inference for a new ball would not meet the requirement.
 
-- Preserve immutable older records and the unique match/sequence cursor. For future writes use compact versioned events with numeric player/outcome IDs, timestamps, cycle, innings, over, scoring facts, status and exact commentary or lossless versioned wording IDs. Keep indexed over lookups and durable pending jobs.
-- Save a full checkpoint at each innings boundary and periodically, for example every 60 deliveries. Rebuild from the nearest prior checkpoint using pinned engine rules and roster versions, never new randomness. Preserve exact stats, extras, free hits, targets and transitions. Verify against full records across cycles.
-- Support mixed formats for old and new documents. Stream all requested REST records in sequence within the existing JSON envelope, and rebuild replay frames in bounded batches under the current watermark. Continue buffering live deliveries during replay. Current unrestricted REST history reads materialize all matching balls in memory, so avoid large since=0 probes in production. Add streaming and load tests before large-history use.
-- Compare recovered states, leaderboard results, Ask statistics, replay and exact rendered lines before any cutover. No migration, expiry, pruning or historical data changes are included here.
+### Verified account limits supplied for Groq GPT-OSS 20B
 
-## Groq capacity
+The application clamps configured Groq budgets to 10 RPM, 100 requests/day, 8,000 TPM and 200,000 tokens/day, retaining lower user settings. The scheduler protects 20% of minute and 10% of daily budgets for interactive traffic. Headers, cooldowns, retries and competing activity can reduce available capacity. The process-local counters reset on restart. Provider limits remain authoritative across processes and restarts. Never restart to obtain more quota.
 
-Check [organization limits](https://console.groq.com/settings/limits) for the exact model and [rate-limit headers](https://console.groq.com/docs/rate-limits). Account quotas were not available. The scheduler reserves 20% of minute budgets and 10% of daily budgets for interactive traffic. This table assumes full batches with no repairs, retries, missed assembly deadlines or competing applications.
+| Batch | Calls/min | Calls/day | Base calls in 38 days | Best possible lines/day with 90 background calls |
+| --- | ---: | ---: | ---: | ---: |
+| 3 | 8 | 11,520 | 437,760 | 270 |
+| 4 | 6 | 8,640 | 328,320 | 360 |
+| 5 | 4.8 | 6,912 | 262,656 | 450 |
 
-| Batch | Mean requests/min | Calls/day | Minimum configured RPM | Minimum daily requests |
-| ---: | ---: | ---: | ---: | ---: |
-| 3 | 8 | 11,520 | 10 | 12,800 |
-| 4 | 6 | 8,640 | 8 | 9,600 |
-| 5 | 4.8 | 6,912 | 7 | 7,680 |
+This assumes perfect batches and zero repairs. A five-ball batch needs COMMENTARY_MAX_WAIT_MS of at least 10500 at this cadence. Even then at most 17,100 of 1,313,280 lines (1.30%) fit the request allowance. At exactly three seconds per ball the minimum is still 5,760 five-ball calls/day. The Groq-only backlog will keep growing. Posting fails closed and Ask can be unavailable when interactive quotas run out.
 
-Four-ball batches require 328,320 base calls over 38 days. At a sample scheduler reservation of 1,793 tokens per four-ball request, plan for 10,758 tokens/minute and 15,491,520/day. Including the reserves requires at least 13,448 TPM and 17,212,800 tokens/day at that estimate. The reservation includes the response allowance and differs from measured billed tokens. Five-ball requests have larger prompts. Measure each setting with `npm run verify:commentary -- 24` in isolation after authorizing provider use. Divide reported total tokens by measured calls and review peaks, retries, header resets and missing usage. Budget extra for moderation, questions and repairs.
+Across 38 days the account provides at most 3,800 calls and 7.6 million tokens including chat and Ask. At the illustrative prior reservation of 1,793 tokens per four-ball request, demand would be 10,758 tokens/minute, 15,491,520/day and 588,677,760 over 38 days. Actual billed tokens depend on provider usage reports. Even unusually short answers cannot solve the daily request limit.
 
-For example, 1,000 requests/day would permit at most 900 background requests or 3,600 balls at batch four. A 200,000 token/day ceiling at 1,793 tokens per call would allow only 100 background requests. These are illustrative limits. A low free quota cannot sustain continuous commentary. Use an approved higher quota or explicitly accept gaps. Never bypass moderation. A depleted budget can delay or prevent AI features while delivery continues. Local counters reset on restart. Apply provider spending limits independently.
+### Free AI candidates
+
+- **Local Ollama** is implemented as an opt-in alternative for all three features. It has no hosted model quota. It requires an existing authorized machine with enough memory, compute, electricity and network already covered. A small model can misclassify abuse or misunderstand questions. Do not approve it solely from a fixture test.
+- [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/) lists 10,000 free neurons/day. The [published pricing source](https://github.com/cloudflare/cloudflare-docs/blob/1a32f045780625361212566fe08c07ca1205bb79/src/content/docs/workers-ai/platform/pricing.mdx) lists Llama 3.2 1B at 2,457 neurons per million input tokens and 18,252 per million output tokens. An illustrative 600 input and 100 output tokens × 8,640 calls would consume 28,507 neurons/day before interactive traffic. A much smaller encoding would need independent testing. No integration or signup was performed.
+- [Gemini free tier](https://ai.google.dev/gemini-api/docs/rate-limits) availability depends on model, region and project. Its prior fallback remains unverified and disabled. Check account entitlements and data-use terms before allowing fan content. Do not split traffic across accounts to bypass limits.
+
+### Local candidate checklist
+
+1. On an approved existing machine, check model license, disk and memory first. Install [Ollama](https://github.com/ollama/ollama/blob/main/docs/api.md) and pull one local model such as `ollama pull qwen2.5:1.5b`. Alternatives are llama3.2:1b and llama3.2:3b. Use only downloaded local weights. Keep Ollama private on 127.0.0.1:11434 and disable its cloud features. The API and model must share loopback. The standalone API Docker image cannot see a host daemon via its own loopback.
+2. Set AI_PROVIDER=ollama, OLLAMA_MODEL=qwen2.5:1.5b, AI_FALLBACK_PROVIDER empty and GEMINI_FALLBACK_VERIFIED=false. Remove any Groq-specific overrides of shared AI limits when switching to local execution. For loopback only, use the generic .env.example budgets. No cloud key is sent. Requests use a fixed URL, schema, bounded output and eight-second timeout.
+3. With local scratch MongoDB available and preview stopped, run `npm run verify:ai` then `npm run verify:commentary -- 120`. Check all 120 lines, ordered ball latency below one second, simultaneous questions and moderation, sustained throughput above 0.4 balls/second and no accumulating queue. Test multiple languages, abuse, innocent cricket phrases, prompt injection and unknown questions. Reject the setup if those checks fail. First warm the model to avoid cold-start timeouts.
+4. The adapter was tested with simulated Ollama responses only. No installed model was available in the development environment. Continuous real inference, physical device latency, public hosting and moderation quality are outstanding. If an eligible host cannot deliver these, the full always-live and M5/M6 requirements remain unproven at ₹0.

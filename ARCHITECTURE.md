@@ -15,7 +15,7 @@ Express allows browser access from the configured origin, limits JSON bodies to 
 1. After connecting, index.js calls ensureDemo in store.js. Match uses the unique string _id demo and stores the two elevens. An upsert inserts the teams only on first use. Existing names therefore survive restarts.
 2. Once Express listens, simulator.js calls tick every 2.5 seconds. A pending promise keeps a slow write from overlapping the next tick. A skipped tick creates no backlog. Shutdown stops the timer and waits for an outstanding write.
 3. appendDelivery reads the latest committed Ball or builds an empty scorecard. randomOutcome samples a weighted list. deliver in cricket.js copies the state and returns a delivery and the resulting scorecard. Tests can supply exact outcomes without a clock or database.
-4. One insert stores both together. The unique compound index on matchId and seq supports latest-first lookup and ascending history. Two writers attempting the same sequence cannot both succeed. The save waits for majority acknowledgement and journaling before returning the event.
+4. One atomic insert stores the compact event and, once every 64 sequences, a compressed pre-delivery checkpoint. The unique compound index on matchId and seq supports latest-first lookup and ascending history. Two writers attempting the same sequence cannot both succeed. The save waits for majority acknowledgement and journaling before returning the event.
 5. app.js serves the current snapshot through listMatches. history uses a strict greater-than filter and hides the internal snapshot. A delivery records the players who faced or bowled it, even when the snapshot already shows the next pair.
 
 ### Explaining the scoreboard
@@ -27,9 +27,19 @@ Express allows browser access from the configured origin, limits JSON bodies to 
 
 ### Failure and scale
 
-A rejected insert leaves the previous score intact. After a lost acknowledgement or process restart, reading the latest persisted snapshot resolves whether the write occurred. A cycle resets the scoreboard while seq continues from the previous Ball. Never derive seq from legal deliveries because extras also need unique positions.
+A rejected insert leaves the previous score intact. After a lost acknowledgement or process restart, reading the majority-committed head and replaying its block resolves whether the write occurred. A cycle resets the scoreboard while seq continues from the previous Ball. Never derive seq from legal deliveries because extras also need unique positions.
 
-Run one simulator process per database. The index prevents duplicate sequences but does not elect a leader across servers. Keeping a scorecard per ball trades extra disk space for atomic writes on standalone MongoDB and fast recovery. At full cadence the demo adds 34,560 documents per day. History is unbounded and currently materialized in memory per request. Use incremental cursors and monitor storage before deployment.
+Run one simulator process per database. The index prevents duplicate sequences but does not elect a leader across servers. At full cadence the demo adds 34,560 documents daily. Use incremental cursors and monitor storage before deployment.
+
+### Compact journal version 1
+
+The existing collection retains the same unique matchId/seq, over and commentary queue indexes. New rows keep the version, match, sequence, cycle, innings, over, outcome, runs, creation time and commentary status. This lets settlement still sum the persisted runs including extras. Ask uses a reconstructed head and the over index for last-over queries. No account, chat or prediction schemas change.
+
+The first ball of each block (1, 65, 129, …) stores the state **before** that ball in cp as deflated JSON. Recovery reads at most 64 events to recover a single scorecard. If a block starts on an older record, its original post-ball state supplies the base. Old commentary text remains readable. Only the latest committed snapshot is cached for writes, guarded by the re-read MongoDB ID and sequence. A failed insert cannot advance this cache.
+
+expand in compact.js replays recorded outcomes through the deterministic cricket engine and checks the stored scoring fields. Invalid formats or gaps abort the read. Keep the original Match.teams immutable. Future engine changes must preserve v1 rules for old events and introduce a new format before changing semantics. phrases-v1.js is also part of the data format. Only after the model selects a validated pair for that specific ball do we store its numeric index k. Decoding reproduces the original line without a second model call. Missing responses have no selection and cannot generate text. Never reorder the dictionary.
+
+HTTP history takes a fixed upper watermark and streams the JSON envelope through a backpressure-aware pipeline. WebSocket replay reconstructs each 32-ball page from its block boundary. Full historical requests still consume CPU and bandwidth. A client should request only the suffix it lacks.
 
 ## Phase 3 walkthrough
 
@@ -72,7 +82,7 @@ This is one in-process hub. At high fan counts, per-client JSON serialization, r
 
 ### Provider boundary
 
-ai.js selects a fixed Gemini or Groq HTTPS endpoint, keeps credentials in request headers, rejects redirects and gives each attempt eight seconds. At most six requests run concurrently. Interactive tasks can retry a 5xx once after 200 ms. GPT-OSS uses low reasoning effort, a 1,024-token completion allowance and strict JSON Schema. All models pass through local Zod validation. Timeouts, malformed JSON, invalid schemas and exhaustion become sanitized unavailability. Request and reported token counters are process-local. See the README for daily cost planning.
+ai.js selects a fixed Gemini or Groq HTTPS endpoint with credentials in headers, or a keyless local Ollama endpoint on loopback. It disables cloud fallback for local inference, rejects redirects and gives each attempt eight seconds. At most six requests run concurrently. Interactive tasks can retry a 5xx once after 200 ms. GPT-OSS uses low reasoning effort, a 1,024-token completion allowance and strict JSON Schema. All models pass through local Zod validation. Timeouts, malformed JSON, invalid schemas and exhaustion become sanitized unavailability. Request and reported token counters are process-local. See the README for daily cost planning.
 
 ### Shared provider scheduler
 
