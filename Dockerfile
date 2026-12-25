@@ -3,7 +3,10 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY server/package.json ./server/
 COPY client/package.json ./client/
-RUN npm ci --workspace server --omit=dev --no-audit --no-fund
+# Optional build-only trust bundle for managed networks. TLS checks stay enabled.
+RUN --mount=type=secret,id=build_ca \
+    if [ -f /run/secrets/build_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/build_ca; fi && \
+    npm ci --workspace server --omit=dev --no-audit --no-fund
 COPY server/src ./server/src
 ENV NODE_ENV=production
 USER node
