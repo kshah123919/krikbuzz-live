@@ -4,24 +4,25 @@ export function attachHub(server, store, origin, heartbeatMs = 30000) {
   const hub = new WebSocketServer({ noServer: true, maxPayload: 1024 })
   const clients = new Map()
 
-  function send(client, ball) {
+  function send(client, ball, frame = JSON.stringify({ ...ball, type: 'ball' })) {
     const { socket } = client
     if (ball.seq <= client.seq) return
     if (ball.seq !== client.seq + 1 || socket.bufferedAmount > 512 * 1024) {
       socket.terminate()
       return
     }
-    socket.send(JSON.stringify({ ...ball, type: 'ball' }))
+    socket.send(frame)
     client.seq = ball.seq
   }
 
   function publish(ball) {
+    const frame = JSON.stringify({ ...ball, type: 'ball' })
     for (const client of clients.values()) {
       if (client.matchId !== ball.matchId || client.socket.readyState !== WebSocket.OPEN) continue
       if (client.replaying) {
         if (client.queue.length >= 128) client.socket.terminate()
         else client.queue.push(ball)
-      } else send(client, ball)
+      } else send(client, ball, frame)
     }
   }
 
