@@ -91,6 +91,8 @@ export function commentaryQueue(ai, notify) {
       const filter = { matchId, commentaryStatus: 'pending', seq: { $lte: through } }
       const balls = await Ball.find(filter).select('+state').sort({ seq: 1 }).limit(size).lean()
       if (!balls.length || stopped) return
+      // A flush may race a read started before the latest delivery was enqueued.
+      if (flushing && balls.length < size && through > filter.seq.$lte) continue
       const remaining = balls[0].createdAt.getTime() + waitMs - Date.now()
       if (!flushing && balls.length < size && remaining > 0) return wake(remaining)
       const claimed = []
