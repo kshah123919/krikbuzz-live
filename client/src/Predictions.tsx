@@ -1,3 +1,4 @@
+import { apiFetch } from './transport'
 import { useEffect, useState } from 'react'
 import { Card } from '@/components/ui/card'
 import { fanHeaders, type User } from './Account'
@@ -15,7 +16,7 @@ type Props = {
 const identity = (target: Target) => [target.cycle, target.innings, target.over].join('-')
 
 async function request(url: string, options: RequestInit) {
-  const res = await fetch(url, { cache: 'no-store', ...options })
+  const res = await apiFetch(url, { cache: 'no-store', ...options })
   const body = await res.json()
   if (!res.ok) throw new Error(body.error || 'Request failed')
   return body

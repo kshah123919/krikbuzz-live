@@ -1,3 +1,4 @@
+import { apiFetch } from './transport'
 import { useEffect, useState, type FormEvent } from 'react'
 
 export type User = { id: string; name: string; email: string; role: 'admin' | 'fan' }
@@ -5,7 +6,7 @@ const key = 'krikbuzz.session'
 const action = 'rounded-lg bg-primary px-4 py-2 text-white font-semibold hover:brightness-90 disabled:opacity-60'
 
 async function profile(token: string, signal: AbortSignal): Promise<User> {
-  const response = await fetch('/api/auth/me', {
+  const response = await apiFetch('/api/auth/me', {
     headers: { Authorization: 'Bearer ' + token }, signal
   })
   if (!response.ok) throw new Error()
@@ -98,7 +99,7 @@ export function AuthPage({ signup, checkSession = false }: { signup: boolean; ch
     setPending(true)
     setError('')
     try {
-      const response = await fetch(signup ? '/api/auth/signup' : '/api/auth/login', {
+      const response = await apiFetch(signup ? '/api/auth/signup' : '/api/auth/login', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(fields), signal: AbortSignal.timeout(12000)
       })

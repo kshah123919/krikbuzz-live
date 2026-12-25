@@ -21,6 +21,7 @@ const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   JWT_SECRET: z.string().trim().min(32).optional(),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  TRUST_PROXY_HOPS: z.enum(['0', '1']).default('0'),
   CLIENT_ORIGIN: z.url({ protocol: /^https?$/ })
     .refine(value => URL.canParse(value) && new URL(value).origin === value)
     .default('http://localhost:5173'),
@@ -47,6 +48,9 @@ export function readConfig(env) {
     throw new Error('Invalid configuration for ' + result.error.issues.map(i => i.path.join('.')).join(', '))
   }
   const config = result.data
+  if (config.NODE_ENV === 'production' && !config.CLIENT_ORIGIN.startsWith('https://')) {
+    throw new Error('Production requires an explicit HTTPS CLIENT_ORIGIN')
+  }
   if (config.AI_FALLBACK_PROVIDER === 'gemini' && config.GEMINI_FALLBACK_VERIFIED !== 'true') {
     config.AI_FALLBACK_PROVIDER = ''
   }

@@ -47,7 +47,7 @@ test('rejects invalid settings and requires MongoDB in production', () => {
   }
   const uri = 'mongodb://127.0.0.1/krikbuzz'
   assert.throws(() => readConfig({ NODE_ENV: 'production', MONGODB_URI: uri }), /JWT_SECRET/)
-  assert.equal(readConfig({ NODE_ENV: 'production', JWT_SECRET: randomBytes(32).toString('hex'), MONGODB_URI: uri }).MONGODB_URI, uri)
+  assert.equal(readConfig({ NODE_ENV: 'production', CLIENT_ORIGIN: 'https://fans.example', JWT_SECRET: randomBytes(32).toString('hex'), MONGODB_URI: uri }).MONGODB_URI, uri)
 })
 
 test('Codespaces development selects only the forwarded frontend origin', () => {
@@ -60,6 +60,16 @@ test('Codespaces development selects only the forwarded frontend origin', () => 
   const custom = 'https://sports.example.org'
   assert.equal(readConfig({ ...env, CLIENT_ORIGIN: custom }).CLIENT_ORIGIN, custom)
   assert.equal(readConfig({ ...env, CODESPACES: 'false' }).CLIENT_ORIGIN, env.CLIENT_ORIGIN)
-  assert.equal(readConfig({ ...env, NODE_ENV: 'production', JWT_SECRET: randomBytes(32).toString('hex'),
-    MONGODB_URI: 'mongodb://localhost/test' }).CLIENT_ORIGIN, env.CLIENT_ORIGIN)
+  assert.throws(() => readConfig({ ...env, NODE_ENV: 'production', JWT_SECRET: randomBytes(32).toString('hex'),
+    MONGODB_URI: 'mongodb://localhost/test' }), /CLIENT_ORIGIN/)
+})
+
+test('production requires a secure frontend and explicitly configured proxy trust', () => {
+  const env = { NODE_ENV: 'production', JWT_SECRET: randomBytes(32).toString('hex'),
+    MONGODB_URI: 'mongodb://localhost/test' }
+  assert.throws(() => readConfig(env), /CLIENT_ORIGIN/)
+  const config = readConfig({ ...env, CLIENT_ORIGIN: 'https://fans.example' })
+  assert.equal(createApp(config).get('trust proxy'), false)
+  assert.throws(() => readConfig({ ...config, TRUST_PROXY_HOPS: 'true' }), /TRUST_PROXY_HOPS/)
+  assert.equal(createApp(readConfig({ ...config, TRUST_PROXY_HOPS: '1' })).get('trust proxy'), 1)
 })

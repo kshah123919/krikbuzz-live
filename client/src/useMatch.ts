@@ -1,3 +1,4 @@
+import { apiFetch, streamUrl } from './transport'
 import { useEffect, useState } from 'react'
 
 type Batter = { name: string; runs: number; balls: number; fours: number; sixes: number; out: boolean }
@@ -113,7 +114,7 @@ export function useMatch(id: string) {
     }
 
     async function json(path: string) {
-      const response = await fetch(path, { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(8000)]), cache: 'no-store' })
+      const response = await apiFetch(path, { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(8000)]), cache: 'no-store' })
       if (!response.ok) throw new Error('Match service unavailable')
       return response.json()
     }
@@ -167,8 +168,7 @@ export function useMatch(id: string) {
           initialized = true
           setError('')
         }
-        const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
-        const ws = new WebSocket(protocol + '//' + location.host + '/ws?matchId=' + id + '&since=' + cursor)
+        const ws = new WebSocket(streamUrl(id, cursor))
         socket = ws
         function watchDelivery() {
           clearTimeout(watchdog)
