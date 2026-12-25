@@ -24,18 +24,21 @@ test('durable batch coverage, timed partial flush, alternate provider and sequen
   const batches = []
   const events = []
   let omit = false
+  const requests = []
   const config = readConfig({ AI_PROVIDER: 'groq', GROQ_API_KEY: 'test', GEMINI_API_KEY: 'test',
     AI_FALLBACK_PROVIDER: 'gemini', COMMENTARY_BATCH_SIZE: 5, COMMENTARY_MAX_WAIT_MS: 300 })
   const ai = createAI(config, async (url, options) => {
+    requests.push({ url, body: JSON.parse(options.body) })
     if (url.includes('api.groq.com')) return new Response(null, { status: 429, headers: { 'retry-after': '60' } })
     const { deliveries } = JSON.parse(JSON.parse(options.body).contents[0].parts[0].text)
     batches.push(deliveries.map(d => d.context.seq))
-    const choices = deliveries.reverse().map(({ context }) => [
-      'seq' + context.seq, { opening: 'start0', ending: 'end' + (context.seq % 2) }
-    ])
-    if (omit) choices.pop()
-    const text = JSON.stringify(Object.fromEntries(choices))
-    return Response.json({ candidates: [{ content: { parts: [{ text }] } }] })
+    const lines = deliveries.reverse().map(({ context }) => ({
+      seq: String(context.seq), opening: 'start0', ending: 'end' + (context.seq % 2)
+    }))
+    if (omit) lines.pop()
+    const text = JSON.stringify({ lines })
+    const parts = [{ thought: true, text: 'ignored' }, { text: text.slice(0, 9) }, { text: text.slice(9) }]
+    return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts } }] })
   })
   const worker = commentaryQueue(ai, event => events.push(event))
   t.after(async () => {
@@ -62,10 +65,78 @@ test('durable batch coverage, timed partial flush, alternate provider and sequen
   assert.deepEqual(batches.at(-1), [16])
   assert.equal(events.length, 16)
   assert.equal(ai.usage.fallbacks, 4)
+  assert.equal(requests[0].body.model, 'openai/gpt-oss-20b')
+  const format = requests[0].body.response_format
+  assert.equal(format.type, 'json_schema')
+  assert.equal(format.json_schema.strict, true)
+  assert.deepEqual(format.json_schema.schema.properties.lines.items.properties.seq.enum, ['1','2','3','4','5'])
+  assert.match(requests[1].url, /gemini-3\.1-flash-lite:generateContent$/)
+  assert.deepEqual(requests[1].body.generationConfig.responseJsonSchema, format.json_schema.schema)
   omit = true
   for (let i = 0; i < 3; i++) worker.enqueue(await appendDelivery(match, 1, true))
   await worker.drain()
   const rejected = await history('demo', 16)
   assert.equal(rejected.length, 3)
-  assert.ok(rejected.every(b => !b.commentary && b.commentaryStatus === 'unavailable'))
+  assert.deepEqual(batches.slice(-2), [[17,18,19], [17]])
+  assert.equal(rejected[0].commentaryStatus, 'unavailable')
+  assert.ok(rejected.slice(1).every(b => b.commentary && b.commentaryStatus === 'ready'))
+  assert.equal(events.length, 19)
+})
+
+test('Groq partial output preserves persisted rows and only repairs ambiguous or invalid IDs', {
+  skip: !uri, timeout: 10000
+}, async t => {
+  const dbName = 'repair_' + randomUUID().replaceAll('-', '')
+  await mongoose.connect(uri, { dbName })
+  const match = await ensureDemo()
+  const events = []
+  const calls = []
+  const logs = []
+  t.mock.method(console, 'warn', (...args) => logs.push(JSON.stringify(args)))
+  const config = readConfig({ AI_PROVIDER: 'groq', GROQ_API_KEY: 'private-key' })
+  const row = seq => ({ seq: String(seq), opening: 'start0', ending: 'end0' })
+  const ai = createAI(config, async (_, options) => {
+    const { deliveries } = JSON.parse(JSON.parse(options.body).messages[1].content)
+    const ids = deliveries.map(d => d.context.seq)
+    calls.push(ids)
+    let lines = ids.map(row)
+    if (calls.length === 1) {
+      lines = [row(4), row(1), row(1), { ...row(2), ending: 'private-invalid' }, row(999)]
+    } else if (calls.length === 2) {
+      const saved = await history('demo', 3)
+      assert.equal(saved[0].commentaryStatus, 'ready')
+      assert.deepEqual(events.map(e => e.seq), [4])
+      lines.reverse()
+    } else if (calls.length === 3) {
+      return Response.json({ error: { code: 'json_validate_failed', message: 'private error in response_format',
+        failed_generation: 'private-values' } }, { status: 400 })
+    } else if (calls.length === 5 || calls.length === 6) {
+      return Response.json({ choices: [{ message: { content: '{private' } }] })
+    }
+    return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ lines }) } }] })
+  })
+  const worker = commentaryQueue(ai, e => events.push(e))
+  t.after(async () => {
+    await worker.stop()
+    if (mongoose.connection.name === dbName) await mongoose.connection.dropDatabase()
+    await mongoose.disconnect()
+  })
+  for (let i = 0; i < 12; i++) {
+    worker.enqueue(await appendDelivery(match, 1, true))
+    if (i % 4 === 3) await worker.drain()
+  }
+  assert.deepEqual(calls, [[1,2,3,4], [1,2,3], [5,6,7,8], [5,6,7,8], [9,10,11,12], [9,10,11,12]])
+  assert.equal(events.length, 12)
+  assert.equal(new Set(events.map(e => e.seq)).size, 12)
+  for (const ball of await history('demo', 0)) {
+    if (ball.seq <= 8) assert.ok(ball.commentary.includes(ball.seq + '/0'))
+    else assert.equal(ball.commentaryStatus, 'unavailable')
+  }
+  const output = logs.join('')
+  assert.match(output, /duplicate_sequence/)
+  assert.match(output, /unexpected_sequence/)
+  assert.match(output, /"field":"ending"/)
+  assert.match(output, /"status":400.*json_validate_failed.*response_format/)
+  assert.match(output, /"status":200.*invalid_json/)
+  assert.doesNotMatch(output, /private|deliveries|striker/)
 })

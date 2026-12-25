@@ -13,7 +13,7 @@ const schema = z.object({
   AI_FALLBACK_DAILY_LIMIT: z.coerce.number().int().positive().default(40000),
   GEMINI_API_KEY: z.string().trim().optional(),
   GROQ_API_KEY: z.string().trim().optional(),
-  GEMINI_MODEL: z.string().regex(/^[a-zA-Z0-9._-]+$/).default("gemini-2.5-flash-lite"),
+  GEMINI_MODEL: z.string().regex(/^[a-zA-Z0-9._-]+$/).default("gemini-3.1-flash-lite"),
   GROQ_MODEL: z.string().regex(/^[a-zA-Z0-9._/-]+$/).default("openai/gpt-oss-20b"),
   AI_RPM: z.coerce.number().int().positive().default(30),
   AI_DAILY_LIMIT: z.coerce.number().int().positive().default(40000),
