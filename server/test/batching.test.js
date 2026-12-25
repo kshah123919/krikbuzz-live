@@ -12,6 +12,8 @@ const uri = process.env.TEST_MONGODB_URI
 test('commentary configuration validates batch bounds and fallback credentials', () => {
   for (const size of [2, 6, 3.5]) assert.throws(() => readConfig({ COMMENTARY_BATCH_SIZE: size }))
   assert.throws(() => readConfig({ AI_PROVIDER: 'groq', GROQ_API_KEY: 'key', AI_FALLBACK_PROVIDER: 'gemini' }))
+  assert.equal(readConfig({ AI_PROVIDER: 'groq', GROQ_API_KEY: 'key', AI_FALLBACK_PROVIDER: 'gemini',
+    GEMINI_API_KEY: 'unverified' }).AI_FALLBACK_PROVIDER, '')
   assert.equal(readConfig({ COMMENTARY_BATCH_SIZE: 5 }).COMMENTARY_BATCH_SIZE, 5)
 })
 
@@ -26,7 +28,7 @@ test('durable batch coverage, timed partial flush, alternate provider and sequen
   let omit = false
   const requests = []
   const config = readConfig({ AI_PROVIDER: 'groq', GROQ_API_KEY: 'test', GEMINI_API_KEY: 'test',
-    AI_FALLBACK_PROVIDER: 'gemini', COMMENTARY_BATCH_SIZE: 5, COMMENTARY_MAX_WAIT_MS: 300 })
+    AI_FALLBACK_PROVIDER: 'gemini', GEMINI_FALLBACK_VERIFIED: 'true', COMMENTARY_BATCH_SIZE: 5, COMMENTARY_MAX_WAIT_MS: 300 })
   const ai = createAI(config, async (url, options) => {
     requests.push({ url, body: JSON.parse(options.body) })
     if (url.includes('api.groq.com')) return new Response(null, { status: 429, headers: { 'retry-after': '60' } })
@@ -110,6 +112,11 @@ test('Groq partial output preserves persisted rows and only repairs ambiguous or
     } else if (calls.length === 3) {
       return Response.json({ error: { code: 'json_validate_failed', message: 'private error in response_format',
         failed_generation: 'private-values' } }, { status: 400 })
+    } else if (calls.length === 4) {
+      const schema = JSON.parse(options.body).response_format.json_schema.schema
+      assert.deepEqual(schema.required, ids.map(id => 'ball_' + id))
+      const content = JSON.stringify(Object.fromEntries(ids.map(id => ['ball_' + id, 'start1_end0'])))
+      return Response.json({ choices: [{ message: { content } }] })
     } else if (calls.length === 5 || calls.length === 6) {
       return Response.json({ choices: [{ message: { content: '{private' } }] })
     }

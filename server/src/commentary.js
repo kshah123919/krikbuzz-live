@@ -1,5 +1,5 @@
 import { Ball } from './store.js'
-import { commentaryFormat } from './commentary-format.js'
+import { commentaryFormat, repairFormat } from './commentary-format.js'
 
 function choices(ball) {
   const { seq, cycle, innings, striker, bowler, total, wickets, overs, outcome, runs, state } = ball
@@ -24,8 +24,15 @@ function choices(ball) {
   return { context, starts, finishes }
 }
 
-async function describe(ai, balls) {
+async function describe(ai, balls, compact) {
   const deliveries = balls.map(choices)
+  if (compact) {
+    const { schema, validate } = repairFormat(deliveries)
+    return ai.run(
+      'Return one JSON property per delivery. Key ball_ followed by context.seq. Choose the most relevant ' +
+      'pair of opening and ending IDs for that delivery, joined by an underscore, for example start0_end1.',
+      { deliveries }, schema, 'commentary', validate)
+  }
   const { schema, validate } = commentaryFormat(deliveries)
   return ai.run(
     'Compose one cricket line per delivery. Return JSON with a lines array. Each row must have seq ' +
@@ -58,12 +65,16 @@ export function commentaryQueue(ai, notify) {
     for (let pass = 0; pass < 2 && remaining.length; pass++) {
       let lines
       try {
-        lines = await describe(ai, remaining)
+        if (pass) {
+          ai.usage.repairs++
+          console.info('Commentary repair', { reason, seq: remaining.map(ball => ball.seq) })
+        }
+        lines = await describe(ai, remaining, pass === 1 && reason !== 'incomplete_batch')
       } catch (error) {
         retryAt = error.retryAt
         reason = error.reason ?? 'unknown'
         if (['schema_mismatch', 'invalid_json', 'invalid_response', 'empty_content',
-          'completion_truncated', 'json_generation_failed'].includes(reason)) continue
+          'completion_truncated', 'json_generation_failed', 'structured_output_rejected'].includes(reason)) continue
         break
       }
       reason = 'incomplete_batch'

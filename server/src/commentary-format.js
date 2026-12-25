@@ -54,3 +54,31 @@ export function commentaryFormat(deliveries) {
   }
   return { schema, validate }
 }
+
+// A rejected array schema gets one simpler request. Each required property
+// represents one unresolved sequence, with only that ball's valid pair IDs.
+export function repairFormat(deliveries) {
+  const shape = {}
+  for (const { context, starts, finishes } of deliveries) {
+    const pairs = Object.keys(starts).flatMap(start =>
+      Object.keys(finishes).map(end => start + '_' + end))
+    shape['ball_' + context.seq] = z.enum(pairs)
+  }
+  const schema = z.strictObject(shape)
+  function validate(value, metadata) {
+    const rows = z.record(z.string(), z.unknown()).parse(value)
+    const accepted = new Map()
+    for (const { context, starts, finishes } of deliveries) {
+      const key = 'ball_' + context.seq
+      const pair = shape[key].safeParse(rows[key])
+      if (!pair.success) {
+        console.warn('Invalid repair choice', { ...metadata, seq: context.seq })
+        continue
+      }
+      const [start, end] = pair.data.split('_')
+      accepted.set(context.seq, starts[start] + ' ' + finishes[end])
+    }
+    return accepted
+  }
+  return { schema, validate }
+}
