@@ -1,5 +1,5 @@
 import { Ball } from './store.js'
-import { z } from 'zod'
+import { commentaryFormat } from './commentary-format.js'
 
 function choices(ball) {
   const { seq, cycle, innings, striker, bowler, total, wickets, overs, outcome, runs, state } = ball
@@ -19,7 +19,6 @@ function choices(ball) {
   if (state.result) endings.push(state.result === 'tie' ? 'Match tied!' : state.result + ' win!')
   else if (innings === 2) endings.push((state.target - total) + ' more needed.')
   else if (state.target) endings.push('Target set at ' + state.target + '.')
-  // No retry on ambiguous provider failures: a paid generation may have completed.
   const starts = Object.fromEntries(openings.map((text, i) => ['start' + i, text]))
   const finishes = Object.fromEntries(endings.map((text, i) => ['end' + i, text]))
   return { context, starts, finishes }
@@ -27,21 +26,12 @@ function choices(ball) {
 
 async function describe(ai, balls) {
   const deliveries = balls.map(choices)
-  const shape = {}
-  for (const { context, starts, finishes } of deliveries) {
-    shape['seq' + context.seq] = z.strictObject({
-      opening: z.enum(Object.keys(starts)), ending: z.enum(Object.keys(finishes))
-    })
-  }
-  const lines = await ai.run(
-    'Compose one cricket line for EACH delivery independently. Return a JSON object keyed by seq followed by ' +
-    'the sequence number, e.g. {"seq42":{"opening":"start0","ending":"end0"}}. Use only IDs from that ' +
-    'delivery. Prefer match results and chase context where available. Include every sequence exactly once.',
-    { deliveries }, z.strictObject(shape), 'commentary')
-  return new Map(deliveries.map(({ context, starts, finishes }) => {
-    const { opening, ending } = lines['seq' + context.seq]
-    return [context.seq, starts[opening] + ' ' + finishes[ending]]
-  }))
+  const { schema, validate } = commentaryFormat(deliveries)
+  return ai.run(
+    'Compose one cricket line per delivery. Return JSON with a lines array. Each row must have seq ' +
+    '(copy context.seq as a decimal string), opening and ending. Choose only IDs from the same ' +
+    'delivery’s starts and finishes. Include each sequence exactly once. Prefer match results and chase context.',
+    { deliveries }, schema, 'commentary', validate)
 }
 
 // Pending Ball records are the backlog. Keep only two batches in memory and
@@ -61,18 +51,33 @@ export function commentaryQueue(ai, notify) {
   }
 
   async function work(balls) {
-    let lines
-    let status = 'ready'
-    try {
-      lines = await describe(ai, balls)
-    } catch (error) {
-      const reason = error.reason ?? 'unknown'
-      const defer = reason === 'shutdown' || reason === 'queue_full' || reason === 'quota_deferred'
-      status = defer ? 'pending' : 'unavailable'
-      if (defer) pausedUntil = Math.max(pausedUntil, error.retryAt || Date.now() + 5000)
-      console.warn('Commentary batch', { matchId, seq: balls.map(b => b.seq), status, reason })
+    let retryAt
+    let remaining = balls
+    let reason = 'incomplete_batch'
+    // One repair pass. Persist and publish valid rows before asking again.
+    for (let pass = 0; pass < 2 && remaining.length; pass++) {
+      let lines
+      try {
+        lines = await describe(ai, remaining)
+      } catch (error) {
+        retryAt = error.retryAt
+        reason = error.reason ?? 'unknown'
+        if (['schema_mismatch', 'invalid_json', 'invalid_response', 'empty_content',
+          'completion_truncated', 'json_generation_failed'].includes(reason)) continue
+        break
+      }
+      reason = 'incomplete_batch'
+      for (const ball of remaining) {
+        if (lines.has(ball.seq)) await finish(ball, 'ready', lines.get(ball.seq))
+      }
+      remaining = remaining.filter(ball => !lines.has(ball.seq))
     }
-    for (const ball of balls) await finish(ball, status, lines?.get(ball.seq))
+    if (!remaining.length) return
+    const defer = ['shutdown', 'queue_full', 'quota_deferred'].includes(reason)
+    const status = defer ? 'pending' : 'unavailable'
+    if (defer) pausedUntil = Math.max(pausedUntil, retryAt || Date.now() + 5000)
+    console.warn('Commentary batch', { matchId, seq: remaining.map(b => b.seq), status, reason })
+    for (const ball of remaining) await finish(ball, status)
   }
 
   function wake(ms) {
