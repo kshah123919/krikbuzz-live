@@ -97,7 +97,7 @@ test('Groq partial output preserves persisted rows and only repairs ambiguous or
   t.mock.method(console, 'warn', (...args) => logs.push(JSON.stringify(args)))
   const config = readConfig({ AI_PROVIDER: 'groq', GROQ_API_KEY: 'private-key' })
   const row = seq => ({ seq: String(seq), opening: 'start0', ending: 'end0' })
-  const ai = createAI(config, async (_, options) => {
+  const ai = createAI({ ...config, AI_TPM: 30000 }, async (_, options) => {
     const { deliveries } = JSON.parse(JSON.parse(options.body).messages[1].content)
     const ids = deliveries.map(d => d.context.seq)
     calls.push(ids)

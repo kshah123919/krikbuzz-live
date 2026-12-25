@@ -33,7 +33,7 @@ function groqOptions(model, schema) {
 }
 
 export function createAI(config, request = fetch, timeout = 8000, interactiveMs = 26000) {
-  const enabled = Boolean(config.AI_PROVIDER && config[config.AI_PROVIDER.toUpperCase() + '_API_KEY'])
+  const enabled = config.AI_PROVIDER === 'ollama' || Boolean(config.AI_PROVIDER && config[config.AI_PROVIDER.toUpperCase() + '_API_KEY'])
   const usage = { providers: {}, calls: 0, tokens: 0, failures: 0, retries: 0, repairs: 0, rateLimits: 0, fallbacks: 0 }
   const scheduler = createScheduler(config, usage, timeout, interactiveMs)
 
@@ -55,6 +55,13 @@ export function createAI(config, request = fetch, timeout = 8000, interactiveMs 
         (options.max_completion_tokens ?? 512)
     }
     async function send(provider, remaining) {
+      const messages = [{ role: 'system', content: system }, { role: 'user', content: input }]
+      if (provider === 'ollama') {
+        return post('http://127.0.0.1:11434/api/chat', {}, {
+          model: config.OLLAMA_MODEL, messages, stream: false, format: wireSchema(schema),
+          options: { num_predict: 512, temperature: 0 }
+        }, remaining)
+      }
       const gemini = provider === 'gemini'
       const model = gemini ? config.GEMINI_MODEL : config.GROQ_MODEL
       const key = gemini ? config.GEMINI_API_KEY : config.GROQ_API_KEY
@@ -68,8 +75,12 @@ export function createAI(config, request = fetch, timeout = 8000, interactiveMs 
         generationConfig: geminiOptions
       } : {
         model, ...groqOptions(model, schema),
-        messages: [{ role: 'system', content: system }, { role: 'user', content: input }]
+        messages
       }
+      return post(url, auth, body, remaining)
+    }
+
+    async function post(url, auth, body, remaining) {
       try {
         return await request(url, {
           method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' },
@@ -100,15 +111,18 @@ export function createAI(config, request = fetch, timeout = 8000, interactiveMs 
       try {
         const result = await response.json()
         if (result?.promptFeedback?.blockReason) throw new Unavailable('provider_stopped')
-        const actual = Number(result.usageMetadata?.totalTokenCount ?? result.usage?.total_tokens)
+        const local = provider === 'ollama'
+        if (local && result.done !== true) throw new Unavailable('invalid_response')
+        const actual = local ? Number(result.prompt_eval_count) + Number(result.eval_count)
+          : Number(result.usageMetadata?.totalTokenCount ?? result.usage?.total_tokens)
         if (Number.isSafeInteger(actual) && actual > 0) {
           charge.tokens = actual
           usage.tokens += actual
           usage.providers[provider].tokens += actual
         } else usage.providers[provider].unreported++
         const gemini = provider === 'gemini'
-        const candidate = gemini ? result.candidates?.[0] : result.choices?.[0]
-        const finish = gemini ? candidate?.finishReason : candidate?.finish_reason
+        const candidate = local ? result : gemini ? result.candidates?.[0] : result.choices?.[0]
+        const finish = local ? result.done_reason : gemini ? candidate?.finishReason : candidate?.finish_reason
         if (finish === 'length' || finish === 'MAX_TOKENS') throw new Unavailable('completion_truncated')
         if (finish && !['STOP', 'stop'].includes(finish)) throw new Unavailable('provider_stopped')
         const content = gemini

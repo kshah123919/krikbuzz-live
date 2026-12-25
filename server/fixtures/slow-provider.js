@@ -20,10 +20,10 @@ globalThis.fetch = async (url, options) => {
   const keys = JSON.parse(options.body).response_format.json_schema?.schema.required
   if (deliveries && keys?.every(key => key.startsWith('ball_'))) {
     const content = JSON.stringify(Object.fromEntries(keys.map(key => [key, 'start0_end0'])))
-    return Response.json({ choices: [{ message: { content } }] })
+    return Response.json({ usage: { total_tokens: 300 }, choices: [{ message: { content } }] })
   }
   await wait(text ? 150 : 3200)
   const content = JSON.stringify(text ? { verdict: text.includes('idiot') ? 'block' : 'allow' }
     : question ? { choice: 'answer0' } : { lines: deliveries.map(d => ({ seq: String(d.context.seq), opening: 'start0', ending: 'end0' })) })
-  return Response.json({ choices: [{ message: { content } }] })
+  return Response.json({ usage: { total_tokens: 300 }, choices: [{ message: { content } }] })
 }

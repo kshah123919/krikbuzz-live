@@ -1,4 +1,4 @@
-// Explicit, paid-provider check. Never loaded by npm test or the preview.
+// Explicit provider check. Never loaded by npm test or the preview.
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -15,7 +15,7 @@ import { Chat } from '../src/community.js'
 const config = readConfig({ ...process.env, NODE_ENV: 'test', JWT_SECRET: randomUUID() })
 const ai = createAI(config, fetch, 8000, 90000)
 if (!ai.enabled) {
-  console.error('Set AI_PROVIDER and its API key in the backend environment before running verify:ai.')
+  console.error('Set AI_PROVIDER and any required API key in the backend environment before running verify:ai.')
   process.exit(1)
 }
 

@@ -1,7 +1,8 @@
 import { z } from 'zod'
 
 const schema = z.object({
-  AI_PROVIDER: z.enum(["", "gemini", "groq"]).default(""),
+  AI_PROVIDER: z.enum(["", "gemini", "groq", "ollama"]).default(""),
+  OLLAMA_MODEL: z.enum(['qwen2.5:1.5b', 'llama3.2:1b', 'llama3.2:3b']).default('qwen2.5:1.5b'),
   COMMENTARY_BATCH_SIZE: z.coerce.number().int().min(3).max(5).default(4),
   COMMENTARY_MAX_WAIT_MS: z.coerce.number().int().min(10).max(60000).default(8500),
   AI_TPM: z.coerce.number().int().positive().default(30000),
@@ -53,6 +54,16 @@ export function readConfig(env) {
   }
   if (config.AI_FALLBACK_PROVIDER === 'gemini' && config.GEMINI_FALLBACK_VERIFIED !== 'true') {
     config.AI_FALLBACK_PROVIDER = ''
+  }
+  // Local inference must never silently send fan content to another service.
+  if (config.AI_PROVIDER === 'ollama') config.AI_FALLBACK_PROVIDER = ''
+  // Existing environment files may predate the verified free account limits.
+  for (const prefix of ['AI_', 'AI_FALLBACK_']) {
+    if (config[prefix + 'PROVIDER'] !== 'groq') continue
+    const limits = { RPM: 10, DAILY_LIMIT: 100, TPM: 8000, DAILY_TOKENS: 200000 }
+    for (const [key, value] of Object.entries(limits)) {
+      config[prefix + key] = Math.min(config[prefix + key], value)
+    }
   }
   return config
 }

@@ -16,7 +16,8 @@ import { User } from '../src/user.js'
 import { Chat } from '../src/community.js'
 import * as store from '../src/store.js'
 
-const config = readConfig({ JWT_SECRET: randomUUID(), AI_PROVIDER: 'groq', GROQ_API_KEY: 'test-key' })
+// Synthetic transport for high-throughput scheduler tests. No network access.
+const config = { ...readConfig({ JWT_SECRET: randomUUID(), AI_PROVIDER: 'groq', GROQ_API_KEY: 'test-key' }), AI_TPM: 30000, AI_RPM: 30 }
 const valid = z.strictObject({ verdict: z.literal('allow') })
 const groq = data => Response.json({ choices: [{ message: { content: JSON.stringify(data) } }] })
 
@@ -207,4 +208,37 @@ test('background calls preserve daily and rolling minute capacity for interactiv
     await assert.rejects(blocked, Unavailable)
     assert.equal(ai.usage.calls, 5)
   }
+})
+
+test('free Groq limits cap old primary and fallback settings without raising lower budgets', () => {
+  const capped = readConfig({ AI_PROVIDER: 'groq', AI_RPM: 99, AI_DAILY_LIMIT: 50 })
+  assert.deepEqual([capped.AI_RPM, capped.AI_DAILY_LIMIT, capped.AI_TPM, capped.AI_DAILY_TOKENS],
+    [10, 50, 8000, 200000])
+  const alt = readConfig({ AI_PROVIDER: 'gemini', AI_FALLBACK_PROVIDER: 'groq', GROQ_API_KEY: 'fixture' })
+  assert.equal(alt.AI_FALLBACK_DAILY_LIMIT, 100)
+  assert.equal(alt.AI_FALLBACK_RPM, 10)
+})
+
+test('Ollama only sends local structured requests, validates all tasks and rejects incomplete moderation', async () => {
+  const settings = readConfig({ AI_PROVIDER: 'ollama', AI_FALLBACK_PROVIDER: 'groq', GROQ_API_KEY: 'fixture' })
+  assert.equal(settings.AI_FALLBACK_PROVIDER, '')
+  assert.throws(() => readConfig({ AI_PROVIDER: 'ollama', OLLAMA_MODEL: 'remote:cloud' }))
+  const replies = [{ verdict: 'allow' }, { choice: 'answer0' }, { ball_34: 'start0_end1' }]
+  const ai = createAI(settings, async (url, options) => {
+    assert.equal(url, 'http://127.0.0.1:11434/api/chat')
+    assert.equal(options.redirect, 'error')
+    assert.deepEqual(options.headers, { 'Content-Type': 'application/json' })
+    const body = JSON.parse(options.body)
+    assert.equal(body.stream, false)
+    assert.equal(body.format.type, 'object')
+    assert.equal(body.model, 'qwen2.5:1.5b')
+    return Response.json({ done: replies.length > 0, done_reason: 'stop', prompt_eval_count: 32,
+      eval_count: 8, message: { content: JSON.stringify(replies.shift() ?? { verdict: 'allow' }) } })
+  })
+  assert.equal((await ai.run('', {}, valid)).verdict, 'allow')
+  assert.equal((await ai.run('', {}, z.strictObject({ choice: z.literal('answer0') }), 'ask')).choice, 'answer0')
+  const line = z.strictObject({ ball_34: z.literal('start0_end1') })
+  assert.equal((await ai.run('', {}, line, 'commentary', v => line.parse(v))).ball_34, 'start0_end1')
+  assert.equal(ai.usage.tokens, 120)
+  await assert.rejects(ai.run('', {}, valid), Unavailable)
 })

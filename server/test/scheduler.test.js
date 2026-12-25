@@ -6,7 +6,8 @@ import { readConfig } from '../src/config.js'
 import { createAI, Unavailable } from '../src/ai.js'
 import { delayMs } from '../src/scheduler.js'
 
-const config = readConfig({ AI_PROVIDER: 'groq', GROQ_API_KEY: 'primary-test', GEMINI_API_KEY: 'other-test' })
+// Synthetic transport for high-throughput scheduler tests. No network access.
+const config = { ...readConfig({ AI_PROVIDER: 'groq', GROQ_API_KEY: 'primary-test', GEMINI_API_KEY: 'other-test' }), AI_TPM: 30000, AI_RPM: 30 }
 const schema = z.strictObject({ verdict: z.enum(['allow', 'block']) })
 const run = (ai, task) => ai.run('test', { task }, schema, task)
 const limited = seconds => new Response(null, { status: 429, headers: { 'retry-after': String(seconds) } })
