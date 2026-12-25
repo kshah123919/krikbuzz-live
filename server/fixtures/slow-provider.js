@@ -2,6 +2,7 @@
 import { setTimeout as wait } from 'node:timers/promises'
 
 let throttle = process.env.TEST_THROTTLE === "true"
+let rejectBatch = process.env.TEST_REJECT_BATCH === 'true'
 const realFetch = globalThis.fetch
 globalThis.fetch = async (url, options) => {
   if (url.startsWith('http://127.0.0.1:')) return realFetch(url, options)
@@ -11,6 +12,15 @@ globalThis.fetch = async (url, options) => {
   if (!text && !question && throttle) {
     throttle = false
     return new Response(null, { status: 429, headers: { 'retry-after': '6' } })
+  }
+  if (deliveries && rejectBatch) {
+    rejectBatch = false
+    return Response.json({ error: { code: 'json_validate_failed' } }, { status: 400 })
+  }
+  const keys = JSON.parse(options.body).response_format.json_schema?.schema.required
+  if (deliveries && keys?.every(key => key.startsWith('ball_'))) {
+    const content = JSON.stringify(Object.fromEntries(keys.map(key => [key, 'start0_end0'])))
+    return Response.json({ choices: [{ message: { content } }] })
   }
   await wait(text ? 150 : 3200)
   const content = JSON.stringify(text ? { verdict: text.includes('idiot') ? 'block' : 'allow' }
