@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { Ball } from './store.js'
+import { Ball, readBall } from './store.js'
 
 const intents = {
   scorer: /scorer|most runs|highest runs|leading batter/i,
@@ -43,7 +43,7 @@ async function factsFor(intent, ball) {
       if (!over) return
       const balls = await Ball.find({ matchId, cycle, innings, over, seq: { $lte: seq } }).sort({ seq: 1 }).lean()
       const runs = balls.reduce((n, b) => n + b.runs, 0)
-      const wickets = balls.filter(b => b.wicket).length
+      const wickets = balls.filter(b => b.outcome === 'wicket').length
       return ['Over ' + over + ' ended with ' + runs + (runs === 1 ? ' run' : ' runs') + ' and ' + wickets + (wickets === 1 ? ' wicket (' : ' wickets (') +
         balls.map(b => b.outcome).join(', ') + ').']
     }
@@ -54,7 +54,7 @@ export async function ask(ai, matchId, question) {
   const candidates = Object.keys(intents).filter(key => intents[key].test(question))
   if (candidates.length !== 1 || /\d|\band\b|\bor\b|predict|tomorrow|yesterday|[?].+\w/i.test(question)) return
   const [intent] = candidates
-  const ball = await Ball.findOne({ matchId }).sort({ seq: -1 }).select('+state').readConcern('majority').lean()
+  const ball = await readBall(matchId)
   if (!ball) return
   const facts = await factsFor(intent, ball)
   if (!facts) return

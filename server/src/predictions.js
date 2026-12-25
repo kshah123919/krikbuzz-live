@@ -1,6 +1,6 @@
 import mongoose from 'mongoose'
 import { z } from 'zod'
-import { Ball, Match, withMatchWrite } from './store.js'
+import { Ball, Match, readBall as lastBall, withMatchWrite } from './store.js'
 import { authenticate, requireRole } from './auth.js'
 
 const buckets = ['0-5', '6-10', '11+']
@@ -28,10 +28,6 @@ export const Prediction = mongoose.model('Prediction', schema)
 export function score(bucket, runs) {
   const actual = runs <= 5 ? 0 : runs <= 10 ? 1 : 2
   return [10, 3, 0][Math.abs(buckets.indexOf(bucket) - actual)]
-}
-
-async function lastBall(matchId) {
-  return Ball.findOne({ matchId }).readConcern('majority').sort({ seq: -1 }).select('+state').lean()
 }
 
 // Even an illegal delivery starts the over. Use its recorded number.

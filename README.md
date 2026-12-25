@@ -1,5 +1,7 @@
 # Krikbuzz Live
 
+**₹0 setup** — Read [the capacity and launch guide](DEPLOYMENT.md) before enabling the simulator. The compact format applies to future deliveries only. Groq Free cannot cover continuous commentary. The optional local Ollama provider needs an already available always-on host and a model quality check.
+
 Solo India AI Open Round 2 entry. Phase 7 integrates the live scorecard, fan predictions, moderated chat, commentary and Ask the Match. Live viewing stays public. See [requirements](REQUIREMENTS.md), [delivery order](PLAN.md), [architecture](ARCHITECTURE.md) and [contributor guidance](AGENTS.md).
 
 ## One-command preview in GitHub Codespaces
@@ -127,14 +129,15 @@ Run one server per database. Its match queue orders submissions and deliveries, 
 
 ## Phase 6 AI and fan chat
 
-Use the ignored root .env or Codespaces secrets and restart with `npm run preview`. Choose one row. Supply your own key on the server. Never use a VITE_ prefix.
+Use the ignored root .env or Codespaces secrets and restart with `npm run preview`. Choose one row. Supply cloud keys only on the server. Never use a VITE_ prefix.
 
 | AI_PROVIDER | Secret | Model setting and default |
 | --- | --- | --- |
 | gemini | GEMINI_API_KEY | GEMINI_MODEL=gemini-3.1-flash-lite |
 | groq | GROQ_API_KEY | GROQ_MODEL=openai/gpt-oss-20b |
+| ollama | None, fixed loopback | OLLAMA_MODEL=qwen2.5:1.5b |
 
-Check model availability, JSON support, pricing and your account quota first. Leaving AI_PROVIDER or its key blank disables generation. Chat reading, the live score and predictions remain available. Posting needs a moderation verdict. No fallback text is presented as generated commentary. Chat text and questions go to the selected provider, so avoid sending sensitive information.
+Check model availability, JSON support, pricing and your account quota first. Leaving AI_PROVIDER or a required cloud key blank disables generation. Chat reading, the live score and predictions remain available. Posting needs a moderation verdict. No fallback text is presented as generated commentary. Chat text and questions go to the selected provider, so avoid sending sensitive information.
 
 - GET /api/matches/:id/chat returns `{messages}` with up to 50 recent posts, oldest first. Guests may read.
 - POST /api/matches/:id/chat with a bearer token and `{"text":"What a fantastic six!"}` returns 201 with `{message}`. The rolling limit is five attempts per account in ten seconds, including rejected attempts.
@@ -142,7 +145,7 @@ Check model availability, JSON support, pricing and your account quota first. Le
 - Both inputs accept a single line of 1–300 characters after trimming. Errors use `{error}`. Expect 400 for malformed input, 401 for unauthenticated posting, 404 for unknown matches, 422 for blocked messages or unsupported questions, 429 for local throttling and 503 for AI failures. Wait before retrying.
 - The existing match socket also carries chat messages and commentary updates. See [Phase 6 walkthrough](ARCHITECTURE.md#phase-6-walkthrough) for event fields, restart behavior and limitations.
 
-**Budget before enabling continuous generation.** A 2.5-second cadence means 34,560 balls per day even with zero viewers. Full batches of four require 8,640 calls per day. Allow additional calls for moderation (one per eligible post), Ask (one before retries) and transient retries. AI_DAILY_LIMIT defaults to 40000 primary attempts per process per UTC day across all features. Counters reset on restart. This is not a billing guarantee. Set provider-side spending limits and check request and token quotas. The app logs aggregate requests, reported tokens and failures at graceful shutdown. Costs depend on model input and output pricing. Quota exhaustion can leave gaps and block chat and questions.
+**Budget before enabling continuous generation.** A 2.5-second cadence means 34,560 balls per day even with zero viewers. Full batches of four require 8,640 calls per day. Allow additional calls for moderation (one per eligible post), Ask (one before retries) and transient retries. Groq is capped at 100 attempts per process per UTC day across all features, including fallback use. The generic AI_DAILY_LIMIT default is 40000. Counters reset on restart. This is not a billing guarantee. Set provider-side spending limits and check request and token quotas. The app logs aggregate requests, reported tokens and failures at graceful shutdown. Costs depend on model input and output pricing. Quota exhaustion can leave gaps and block chat and questions.
 
 For verification run `TEST_MONGODB_URI=mongodb://127.0.0.1:27017 npm test`, `node --test scripts/preview.test.mjs` with preview ports free, then `npm run build`. AI tests use isolated deterministic providers. The second 50-client run delays commentary by 3.2 seconds and sends five moderated messages plus a concurrent question. To check a real provider, enable it in development, restart, watch for a line beside a new ball, send a respectful post, ask for the top scorer and compare against the indicated sequence. A passing mock test cannot verify provider credentials, classification quality or quotas.
 
@@ -168,7 +171,7 @@ Set `COMMENTARY_BATCH_SIZE` from 3 to 5 (default 4). `COMMENTARY_MAX_WAIT_MS` de
 | 4 | 6 | 8,640 | 7.5 s | 75% |
 | 5 | 4.8 | 6,912 | 10 s | 80% |
 
-Set `AI_TPM` and `AI_DAILY_TOKENS` separately from request limits. Configure `AI_FALLBACK_TPM` and `AI_FALLBACK_DAILY_TOKENS` for the secondary account. Defaults of 30,000 tokens/minute and 30 million tokens/day are local ceilings, not provider allowances. The scheduler reserves 20% of minute capacity and 10% of daily capacity for interactive traffic in both dimensions. Actual provider quotas, usage by other processes and billing limits still apply.
+Set `AI_TPM` and `AI_DAILY_TOKENS` separately from request limits. Configure `AI_FALLBACK_TPM` and `AI_FALLBACK_DAILY_TOKENS` for the secondary account. Groq is capped at 8,000 TPM and 200,000 tokens/day. Generic defaults of 30,000 tokens/minute and 30 million tokens/day are local ceilings, not provider allowances. The scheduler reserves 20% of minute capacity and 10% of daily capacity for interactive traffic in both dimensions. Actual provider quotas, usage by other processes and billing limits still apply.
 
 For four-ball batches, allow at least seven background calls per minute and 9,504 per day for 10% retries. That requires at least 9 RPM and 10,560 requests/day before additional interactive load. At an illustrative 1,500 tokens per batch the baseline is 9,000 tokens/minute and 12.96 million tokens/day. Size token limits for the larger of reported usage and admission estimates, with spare capacity for retries, partial batches and user requests. Two workers need average service time below 20 seconds per full batch for this cadence. Sustained undercapacity grows the MongoDB backlog.
 
@@ -211,6 +214,6 @@ The browser check starts its own Express and Vite servers and uses a disposable 
 
 Local latency measures loopback delivery. It excludes mobile networks, a public TLS proxy and production load. Browser width checks do not substitute for physical devices or assistive technology testing. Continuous coverage requires sufficient request and token quotas. Generation errors can leave individual balls unavailable even after one repair. No deployment or public access is part of these checks.
 
-## Phase 8 deployment preparation
+## Zero-cost deployment preparation
 
 See the [manual deployment and capacity guide](DEPLOYMENT.md) for Vercel, the native WebSocket backend, Atlas sizing, provider budgets and release checks. Production requires an explicit HTTPS CLIENT_ORIGIN. Local preview is unchanged.

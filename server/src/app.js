@@ -1,3 +1,4 @@
+import { pipeline } from 'node:stream/promises'
 import { registerCommunity } from './community.js'
 import { createAI } from './ai.js'
 import { registerPredictions } from './predictions.js'
@@ -28,9 +29,20 @@ export function createApp(config, store, simulator, ai = createAI(config), notif
     if (typeof since !== 'string' || !/^[0-9]+$/.test(since) || !Number.isSafeInteger(Number(since))) {
       return res.status(400).json({ error: 'Invalid sequence' })
     }
-    const balls = await store.history(req.params.id, Number(since))
+    const balls = await store.historyRows(req.params.id, Number(since))
     if (!balls) return res.status(404).json({ error: 'Match not found' })
-    res.json({ balls })
+    res.type('json')
+    // Stream the exact JSON envelope with backpressure even for since=0.
+    async function* response() {
+      let first = true
+      yield '{"balls":['
+      for await (const { state, ...ball } of balls) {
+        yield (first ? '' : ',') + JSON.stringify(ball)
+        first = false
+      }
+      yield ']}'
+    }
+    await pipeline(response(), res)
   })
   app.use((_req, res) => res.status(404).json({ error: 'Not found' }))
   app.use((err, _req, res, next) => {
