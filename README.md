@@ -131,7 +131,7 @@ Use the ignored root .env or Codespaces secrets and restart with `npm run previe
 
 | AI_PROVIDER | Secret | Model setting and default |
 | --- | --- | --- |
-| gemini | GEMINI_API_KEY | GEMINI_MODEL=gemini-2.5-flash-lite |
+| gemini | GEMINI_API_KEY | GEMINI_MODEL=gemini-3.1-flash-lite |
 | groq | GROQ_API_KEY | GROQ_MODEL=openai/gpt-oss-20b |
 
 Check model availability, JSON support, pricing and your account quota first. Leaving AI_PROVIDER or its key blank disables generation. Chat reading, the live score and predictions remain available. Posting needs a moderation verdict. No fallback text is presented as generated commentary. Chat text and questions go to the selected provider, so avoid sending sensitive information.
@@ -175,5 +175,14 @@ For four-ball batches, allow at least seven background calls per minute and 9,50
 ### Measure live coverage
 
 With the preview stopped and local MongoDB running, use `npm run verify:commentary -- 120` for a five-minute check (30 full batches at default settings). The verifier uses real provider capacity, a temporary isolated MongoDB database and a loopback WebSocket. It checks that every ball reaches the socket and that its stored line matches the socket event. It reports coverage, missing sequence numbers, ball and commentary latency from Ball creation, attempts, fallback calls and reported tokens by provider. Missing provider usage is unknown. A failed or incomplete run exits nonzero. This does not test external forwarding. A separate test fixture exercises 429 responses without using credentials.
+
+For provider-specific checks, run each command separately. These overrides apply only to the verification process and disable fallback so a secondary provider cannot mask a primary failure.
+
+```bash
+AI_PROVIDER=groq AI_FALLBACK_PROVIDER= GROQ_MODEL=openai/gpt-oss-20b npm run verify:commentary -- 12
+AI_PROVIDER=gemini AI_FALLBACK_PROVIDER= GEMINI_MODEL=gemini-3.1-flash-lite npm run verify:commentary -- 12
+```
+
+Each check normally needs three full batches. A malformed batch can incur one extra scheduled request for the unresolved IDs, in addition to any provider throttling retries. Inspect **AI response rejected** for upstream status and allowlisted error code and field. **Commentary validation** shows row indexes, sequence IDs, validation issue codes, missing IDs and accepted count. **AI output rejected** reports invalid JSON, truncation or envelope errors. These logs omit raw provider content and prompts.
 
 Look for **AI request failed** in the server terminal. Check provider selection and secret availability for check_provider_and_key, DNS and outbound access for dns_lookup_failed or network, credentials for 401/403, model and schema support for 400/404, and provider limits for provider_quota. The log includes the task, upstream status and retry delay when applicable. completion_truncated indicates an exhausted generation budget. schema_mismatch means the output was rejected. AI retry decision records throttling and provider delay. AI capacity wait identifies the limiting resource, estimated tokens and reset delay. quota_deferred returns a batch to pending until the known reset. quota_deadline means the wait exceeds the interactive deadline or a request cannot fit. For token_request_too_large check the token allowance and reduce batch size. For low request limits check configured RPM, daily caps and fallback. retry_limit means the attempt bound was reached. No prompt, response body or key is logged.

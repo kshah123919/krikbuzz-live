@@ -65,7 +65,7 @@ test('chat, commentary and Ask with MongoDB and native WebSockets', { skip: !uri
       generations++
       if (data.deliveries[0].context.seq === 1) await new Promise(resolve => { hold = resolve })
     }
-    return groq(fabricate ? { line: 'Someone hit 999 runs!' } : Object.fromEntries(data.deliveries.map(d => ['seq' + d.context.seq, { opening: 'start0', ending: 'end0' }])))
+    return groq(fabricate ? { line: 'Someone hit 999 runs!' } : { lines: data.deliveries.map(d => ({ seq: String(d.context.seq), opening: 'start0', ending: 'end0' })) })
   })
   const notify = event => hub.notify(event)
   const server = createApp(config, store, undefined, ai, notify).listen(0, '127.0.0.1')

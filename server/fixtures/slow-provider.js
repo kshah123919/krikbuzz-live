@@ -14,6 +14,6 @@ globalThis.fetch = async (url, options) => {
   }
   await wait(text ? 150 : 3200)
   const content = JSON.stringify(text ? { verdict: text.includes('idiot') ? 'block' : 'allow' }
-    : question ? { choice: 'answer0' } : Object.fromEntries(deliveries.map(d => ["seq" + d.context.seq, { opening: "start0", ending: "end0" }])))
+    : question ? { choice: 'answer0' } : { lines: deliveries.map(d => ({ seq: String(d.context.seq), opening: 'start0', ending: 'end0' })) })
   return Response.json({ choices: [{ message: { content } }] })
 }
