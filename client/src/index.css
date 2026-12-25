@@ -37,3 +37,42 @@
   thead { @apply text-slate-600; }
   :focus-visible { @apply outline-2 outline-offset-2 outline-teal-700; }
 }
+
+.centre .brand::before {
+  content: "";
+  display: inline-block;
+  vertical-align: -.14em;
+  width: 1.12em;
+  aspect-ratio: 1;
+  margin-right: .35em;
+  border-radius: 50%;
+  background: linear-gradient(120deg,#00765a 43%,white 44% 47%,#00765a 48% 52%,white 53% 56%,#00765a 57%);
+}
+.score-hero {
+  background: linear-gradient(90deg,#082f34 35%,#082f34ec 48%,transparent 80%),
+              url(/stadium.svg) right center/auto 100% no-repeat,#082f34;
+}
+.score-hero small { @apply block text-xs font-medium uppercase tracking-widest text-emerald-100; }
+.score-hero [aria-live] > span { @apply text-lg font-semibold; }
+.centre nav a { @apply py-4 text-xs font-bold text-teal-900 hover:underline sm:text-sm; }
+.centre button:enabled { cursor: pointer; }
+.centre [data-slot], .centre section { scroll-margin: 1rem; min-width: 0; }
+.centre [data-slot]:target, .centre section:target > [data-slot] { border-color: #45917f; }
+.centre :is(h2,caption):not(.score-hero h2)::before {
+  content: "";
+  @apply mr-2 inline-block h-4 w-1 rounded bg-emerald-600;
+}
+.centre .empty { @apply rounded-xl border border-dashed bg-slate-50 p-4 text-sm text-slate-600; }
+.centre thead { @apply bg-slate-50 text-xs uppercase; }
+.centre :is(th,td) { @apply px-1 sm:px-2; }
+.centre [role=alert] { @apply rounded-lg bg-rose-50 p-3 text-sm text-rose-900; }
+@media (max-width: 850px) {
+  .score-hero {
+    background-image: linear-gradient(90deg,#082f34 5%,#082f34ed 48%,#082f3480),url(/stadium.svg);
+  }
+}
+@media (max-width: 380px) {
+  .centre nav a { font-size: .68rem; }
+  .centre [data-slot] { padding-inline: .875rem; }
+  .score-hero [aria-live] { gap: .75rem; }
+}

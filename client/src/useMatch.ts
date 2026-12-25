@@ -56,7 +56,25 @@ export function useMatch(id: string) {
       setBalls(old => annotate(old, update))
     }
     let historyRetry: number
+    let loadingExtras = false
+    let refreshAgain = false
     async function syncExtras() {
+      if (abort.signal.aborted) return
+      if (loadingExtras) {
+        refreshAgain = true
+        return
+      }
+      loadingExtras = true
+      try {
+        do {
+          refreshAgain = false
+          await loadExtras()
+        } while (refreshAgain && !abort.signal.aborted)
+      } finally {
+        loadingExtras = false
+      }
+    }
+    async function loadExtras() {
       clearTimeout(historyRetry)
       const path = '/api/matches/' + id
       try {
@@ -157,7 +175,11 @@ export function useMatch(id: string) {
           watchdog = window.setTimeout(() => ws.close(), 12000)
         }
         watchDelivery()
-        ws.onopen = () => { setRevision(n => n + 1); syncExtras() }
+        ws.onopen = () => {
+          if (abort.signal.aborted) return
+          setRevision(n => n + 1)
+          syncExtras()
+        }
         ws.onclose = event => {
           if (abort.signal.aborted) return
           if (attempts === 0) console.warn('Match WebSocket closed', event.code, location.origin)

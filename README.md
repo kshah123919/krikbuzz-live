@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Solo India AI Open Round 2 entry. Phase 6 adds moderated chat, ball commentary and Ask the Match. Live viewing stays public. See [requirements](REQUIREMENTS.md), [delivery order](PLAN.md), [architecture](ARCHITECTURE.md) and [contributor guidance](AGENTS.md).
+Solo India AI Open Round 2 entry. Phase 7 integrates the live scorecard, fan predictions, moderated chat, commentary and Ask the Match. Live viewing stays public. See [requirements](REQUIREMENTS.md), [delivery order](PLAN.md), [architecture](ARCHITECTURE.md) and [contributor guidance](AGENTS.md).
 
 ## One-command preview in GitHub Codespaces
 
@@ -154,7 +154,7 @@ The verifier waits up to 90 seconds per AI operation, including cooldowns. It pr
 
 ### Provider limits and optional fallback
 
-Set the primary caps AI_RPM and AI_DAILY_LIMIT to the account limits or lower. Fallback is **off by default**. To opt in with Groq primary, set AI_FALLBACK_PROVIDER=gemini and supply GEMINI_API_KEY. For Gemini primary select groq and supply GROQ_API_KEY. Configure both model names and set AI_FALLBACK_RPM and AI_FALLBACK_DAILY_LIMIT independently. Selecting the same provider twice or a fallback without its key fails configuration validation. Enabling fallback permits the other provider to process chat, questions and cricket data and may incur separate charges.
+Set the primary caps AI_RPM and AI_DAILY_LIMIT to the account limits or lower. Fallback is **off by default**. To opt in with Groq primary, first verify Gemini independently with the isolated command below. Only after a successful check set GEMINI_FALLBACK_VERIFIED=true alongside AI_FALLBACK_PROVIDER=gemini and GEMINI_API_KEY. An existing Gemini fallback selection stays inactive without the verification flag. For Gemini primary select groq and supply GROQ_API_KEY. Configure both model names and set AI_FALLBACK_RPM and AI_FALLBACK_DAILY_LIMIT independently. Selecting the same provider twice or a fallback without its key fails configuration validation. Enabling fallback permits the other provider to process chat, questions and cricket data and may incur separate charges.
 
 ### Continuous simulation capacity
 
@@ -186,3 +186,27 @@ AI_PROVIDER=gemini AI_FALLBACK_PROVIDER= GEMINI_MODEL=gemini-3.1-flash-lite npm 
 Each check normally needs three full batches. A malformed batch can incur one extra scheduled request for the unresolved IDs, in addition to any provider throttling retries. Inspect **AI response rejected** for upstream status and allowlisted error code and field. **Commentary validation** shows row indexes, sequence IDs, validation issue codes, missing IDs and accepted count. **AI output rejected** reports invalid JSON, truncation or envelope errors. These logs omit raw provider content and prompts.
 
 Look for **AI request failed** in the server terminal. Check provider selection and secret availability for check_provider_and_key, DNS and outbound access for dns_lookup_failed or network, credentials for 401/403, model and schema support for 400/404, and provider limits for provider_quota. The log includes the task, upstream status and retry delay when applicable. completion_truncated indicates an exhausted generation budget. schema_mismatch means the output was rejected. AI retry decision records throttling and provider delay. AI capacity wait identifies the limiting resource, estimated tokens and reset delay. quota_deferred returns a batch to pending until the known reset. quota_deadline means the wait exceeds the interactive deadline or a request cannot fit. For token_request_too_large check the token allowance and reduce batch size. For low request limits check configured RPM, daily caps and fallback. retry_limit means the attempt bound was reached. No prompt, response body or key is logged.
+
+
+## Phase 7 review
+
+Run `npm run preview` from the repository root. Open the printed URL, choose **Continue as guest**, and use the section links to reach the scorecard, feed, predictions and fan zone. Guests can read the leaderboard and ask questions. Sign up with a separate account to predict or chat. Use two independent sessions to check live updates. The dot and text in the header show connection status. A cached score can be stale while reconnecting.
+
+### Repeatable checks
+
+Use Node 24 with dependencies installed and MongoDB on loopback. Stop preview first so ports 3000 and 5173 are free. Run these commands sequentially. A preview dependency refresh can replace packages under an active test.
+
+```sh
+TEST_MONGODB_URI=mongodb://127.0.0.1:27017 npm test
+node --test scripts/preview.test.mjs
+npm run build
+node scripts/browser-check.cjs
+```
+
+The last command is optional for development and needs Playwright available to Node and Chromium installed in the test environment. Use NODE_PATH for an existing external Playwright module and CHROMIUM_PATH for a system Chromium executable. Set SCREENSHOTS to an output directory to capture the dashboard at 320, 390, 768 and 1280 CSS pixels. No browser package is needed by the app.
+
+The browser check starts its own Express and Vite servers and uses a disposable MongoDB database. It checks guest navigation, signup, logout, login, fan access restrictions, over locking and scoring, live rankings, two-way chat, rejection and throttling, a boundary count against recorded balls, batch recovery and WebSocket continuity after restarting Express. AI responses including the first batch HTTP 400 come from a fixture. This checks integration and grounding, not model accuracy. The real-provider commands above can incur charges. Run them separately with fallback off before submission.
+
+### Remaining verification
+
+Local latency measures loopback delivery. It excludes mobile networks, a public TLS proxy and production load. Browser width checks do not substitute for physical devices or assistive technology testing. Continuous coverage requires sufficient request and token quotas. Generation errors can leave individual balls unavailable even after one repair. No deployment or public access is part of these checks.

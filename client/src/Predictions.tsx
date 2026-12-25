@@ -47,7 +47,7 @@ function PredictionForm({ url, target, onSaved }: {
       <legend className="sr-only">Total runs in the next over</legend>
       {['0-5', '6-10', '11+'].map(value => <button key={value} aria-pressed={bucket === value}
         onClick={() => choose(value)}
-        className="min-h-11 rounded-lg border font-bold aria-pressed:border-primary aria-pressed:bg-emerald-100">
+        className="min-h-11 rounded-lg border font-bold aria-pressed:border-primary hover:bg-emerald-50 aria-pressed:bg-primary aria-pressed:text-white">
         {value}
       </button>)}
     </fieldset>
@@ -87,16 +87,16 @@ export function Predictions({ matchId, cycle, innings, complete, last, revision,
     return () => controller.abort()
   }, [base, fanId, revision, retry])
 
-  return <section aria-label="Fan predictions" className="mt-5 grid items-start gap-5 md:grid-cols-[1.15fr_1fr]">
+  return <section id="picks" aria-label="Fan predictions" className="mt-5 grid gap-5 md:grid-cols-[1.15fr_1fr]">
     {failure && <p role="alert" className="md:col-span-2">Could not refresh predictions.{' '}
       <button className="underline" onClick={() => setRetry(n => n + 1)}>Retry</button></p>}
     <Card className="gap-3 p-5">
       <h2>Predict the next over</h2>
       {target.over <= 20 ? <>
         <p className="text-sm">Match {target.cycle} · Innings {target.innings} · Over {target.over}
-          <strong className="ml-2 text-primary">{current ? 'Locked' : 'Open'}</strong>
+          <strong className="ml-2 rounded-full bg-emerald-50 px-2 py-1 text-primary">{current ? 'Locked' : 'Open'}</strong>
         </p>
-        {!user ? <a className="font-semibold text-primary underline" href="/login">Log in to predict</a>
+        {!user ? <><p className="text-sm">Choose 0–5, 6–10 or 11+ runs before the first ball.</p><a className="font-semibold text-primary underline" href="/login">Log in to predict</a></>
           : !fanId ? <p>Predictions are for fans only.</p>
           : !picks ? <p>Loading predictions…</p>
           : current ? <p role="status">Prediction saved · {current.bucket} runs</p>
@@ -115,7 +115,7 @@ export function Predictions({ matchId, cycle, innings, complete, last, revision,
     </Card>
     <Card className="gap-3 p-5">
       <h2>Live leaderboard</h2>
-      {!rows ? <p>Loading rankings…</p> : !rows.length ? <p>No settled predictions yet.</p> :
+      {!rows ? <p>Loading rankings…</p> : !rows.length ? <p className="empty">No settled predictions yet.</p> :
         <div className="max-h-72 overflow-auto" tabIndex={0} aria-label="Fan rankings">
           <table>
             <thead><tr><th scope="col">Fan</th><th scope="col">Correct</th><th scope="col">Settled</th><th scope="col">Pts</th></tr></thead>

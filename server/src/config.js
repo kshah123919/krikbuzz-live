@@ -8,6 +8,7 @@ const schema = z.object({
   AI_DAILY_TOKENS: z.coerce.number().int().positive().default(30000000),
   AI_FALLBACK_TPM: z.coerce.number().int().positive().default(30000),
   AI_FALLBACK_DAILY_TOKENS: z.coerce.number().int().positive().default(30000000),
+  GEMINI_FALLBACK_VERIFIED: z.enum(['true', 'false']).default('false'),
   AI_FALLBACK_PROVIDER: z.enum(["", "gemini", "groq"]).default(""),
   AI_FALLBACK_RPM: z.coerce.number().int().positive().default(30),
   AI_FALLBACK_DAILY_LIMIT: z.coerce.number().int().positive().default(40000),
@@ -45,5 +46,9 @@ export function readConfig(env) {
   if (!result.success) {
     throw new Error('Invalid configuration for ' + result.error.issues.map(i => i.path.join('.')).join(', '))
   }
-  return result.data
+  const config = result.data
+  if (config.AI_FALLBACK_PROVIDER === 'gemini' && config.GEMINI_FALLBACK_VERIFIED !== 'true') {
+    config.AI_FALLBACK_PROVIDER = ''
+  }
+  return config
 }

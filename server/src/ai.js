@@ -34,7 +34,7 @@ function groqOptions(model, schema) {
 
 export function createAI(config, request = fetch, timeout = 8000, interactiveMs = 26000) {
   const enabled = Boolean(config.AI_PROVIDER && config[config.AI_PROVIDER.toUpperCase() + '_API_KEY'])
-  const usage = { providers: {}, calls: 0, tokens: 0, failures: 0, retries: 0, rateLimits: 0, fallbacks: 0 }
+  const usage = { providers: {}, calls: 0, tokens: 0, failures: 0, retries: 0, repairs: 0, rateLimits: 0, fallbacks: 0 }
   const scheduler = createScheduler(config, usage, timeout, interactiveMs)
 
   async function run(instructions, data, schema, task = 'chat', validateBatch) {
@@ -89,6 +89,10 @@ export function createAI(config, request = fetch, timeout = 8000, interactiveMs 
         const details = rejectionDetails(payload?.error)
         console.warn('AI response rejected', { ...metadata, ...details })
         if ([400, 422].includes(status) && details.code === 'json_validate_failed') throw new Unavailable('json_generation_failed')
+        if (task === 'commentary' && status === 400 &&
+            ['response_format', 'responsejsonschema', 'json_schema', 'schema'].includes(details.field)) {
+          throw new Unavailable('structured_output_rejected')
+        }
         throw new Unavailable(status === 401 || status === 403 ? 'check_key_permissions' :
           status >= 500 ? 'provider_unavailable' : 'check_model_and_request')
       }

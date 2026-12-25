@@ -36,7 +36,7 @@ function Composer({ path, onMessage }: { path: string; onMessage?: (message: Mes
   return <form className="grid gap-3 text-sm" onSubmit={send}>
     {!onMessage && <div className="flex flex-wrap gap-2">
       {questions.map(q => <button type="button" key={q} disabled={loading}
-        className="rounded-xl bg-teal-50 px-3 py-2 text-left text-teal-900 hover:bg-teal-100"
+        className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-left text-teal-900 hover:bg-teal-100"
         onClick={() => { setText(q); setError(''); setAnswer('') }}>{q}</button>)}
     </div>}
     <label className="grid gap-1 font-medium">{onMessage ? 'Your message' : 'Your question'}
@@ -57,15 +57,15 @@ type Props = { user?: User; id: string; status: string; messages: Message[]; cha
 
 export function Community({ user, id, status, messages, chatState, addMessage }: Props) {
   const path = '/api/matches/' + id
-  return <div className="mt-5 grid items-start gap-5 md:grid-cols-2">
+  return <section id="fans" aria-label="Fan zone" className="mt-5 grid gap-5 md:grid-cols-[1.15fr_1fr]">
     <Card className="min-w-0 gap-3 p-5">
       <h2>Fan chat</h2>
       {status !== 'Live' && <p role="status" className="text-sm">{status} · Chat may be delayed</p>}
-      {chatState ? <p role="status">{chatState}</p> : !messages.length && <p>No messages yet. Start the conversation.</p>}
+      {chatState ? <p role="status">{chatState}</p> : !messages.length && <p className="empty">No messages yet. Start the conversation.</p>}
       <ol aria-label="Latest messages first" aria-live="polite" aria-relevant="additions"
-        className="max-h-64 overflow-auto text-sm" tabIndex={0}>
-        {messages.slice().reverse().map(m => <li key={m.id} className="border-b py-2 wrap-anywhere">
-          <strong>{m.name}</strong> <time className="text-xs text-slate-600" dateTime={m.createdAt}>
+        className="grow max-h-64 overflow-auto text-sm" tabIndex={0}>
+        {messages.slice().reverse().map(m => <li key={m.id} className="mb-2 rounded-xl bg-slate-50 px-3 py-2 wrap-anywhere">
+          <strong className="text-teal-800">{m.name}</strong> <time className="text-xs text-slate-600" dateTime={m.createdAt}>
             {new Date(m.createdAt).toLocaleTimeString()}</time>
           <p>{m.text}</p>
         </li>)}
@@ -79,5 +79,5 @@ export function Community({ user, id, status, messages, chatState, addMessage }:
       <p className="text-sm text-slate-600">AI answers from the recorded scorecard. Choose a question or write your own.</p>
       <Composer path={path + '/ask'} />
     </Card>
-  </div>
+  </section>
 }

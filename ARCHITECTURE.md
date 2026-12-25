@@ -6,7 +6,7 @@ One npm workspace root manages a React SPA and one Node.js modular monolith. Vit
 
 Node loads root environment settings before Express starts. Zod validates the port, HTTP origin, mode and MongoDB URI format. When configured, Mongoose connects before the listener opens. Connection failure stops startup. Production requires a URI. Local health-only development can omit it. Health indicates HTTP liveness and does not query the database.
 
-Express allows browser access from the configured origin, limits JSON bodies to 32 KiB and returns generic JSON errors. CORS is a browser policy. Future protected routes must verify identity and roles independently.
+Express allows browser access from the configured origin, limits JSON bodies to 32 KiB and returns generic JSON errors. CORS is a browser policy. Protected routes check the signed token and load the current role from MongoDB independently.
 
 ## Phase 2 technical walkthrough
 
@@ -44,6 +44,8 @@ The browser gets a scorecard at sequence 80 and requests the last 24 deliveries 
 5. useMatch keeps its cursor outside React's render cycle. With cursor 85, it ignores 85, applies 86 and reconnects from 85 if 87 arrives first. Each accepted event replaces the scorecard and prepends one feed row. React retains only 24 rows. Reconnect delays start between 250 and 500 ms, double with jitter and cap at 30 seconds. The Live badge requires an applied WebSocket delivery. While reconnecting, the browser can use HTTP updates and displays the transport explicitly.
 
 ### Failure limits
+
+The hub serializes a committed ball once for all live subscribers. Replay still checks each individual cursor. The browser coalesces concurrent history refreshes and performs a follow-up read if another refresh arrived during the first one. Chat IDs and ball sequences prevent duplicate display.
 
 A 30-second ping interval removes sockets that miss a pong by the next check. The server terminates a connection with a sequence gap, more than 512 KiB queued for transport, or a replay queue that would exceed 128 balls. The returning browser recovers from its own applied cursor. The simulator awaits the journaled insert before publishing. A crash between save and publish is covered by replay after restart.
 
@@ -97,6 +99,10 @@ Workers send the delivery, players, outcome, score, overs and match context. Gro
 
 The server validates the envelope, then each row against the actual ball. It accepts a canonical decimal ID or a positive safe integer. Unknown IDs never create records. Duplicate IDs invalidate that sequence even if one row looks valid. Response order is irrelevant. The worker stores and publishes validated lines before scheduling at most one repair for unresolved IDs. An unreadable envelope leaves all IDs unresolved. Each pass goes through the same scheduler, request limits, token accounting and provider cooldowns. Explicit provider blocks, network failures, timeouts and configuration errors do not trigger format repair. If repair fails, only unresolved rows are marked unavailable or deferred for a known quota reset.
 
+A Groq HTTP 400 with json_validate_failed means structured decoding failed. An error naming response_format or the schema can also signal an incompatible request. A successful plain JSON probe does not test that contract. For a rejected schema or unreadable generation, the one repair uses a flat object such as `{"ball_81":"start0_end1"}`. Each key binds the choice to one missing sequence. Its enum contains only pairs available for that delivery. Partial arrays instead retry just their missing rows in the original format. No provider error text is rendered or used as commentary. Unknown 400 responses remain failures. Confirm the sanitized error code and field before attributing any particular live failure to schema compatibility.
+
+Gemini fallback requires a configured key and explicit GEMINI_FALLBACK_VERIFIED=true after independent verification. A fixture pass does not authorize this switch.
+
 Startup resumes all pending jobs in bounded batches and retires interrupted running claims as unavailable. A storage failure may leave work unresolved until restart.
 
 The existing match socket adds two event shapes.
@@ -114,4 +120,9 @@ One model request checks the question against verified answers and chooses a wor
 
 ### At 100,000 fans
 
-Generate once per ball and distribute the stored result. Today a single process owns the simulator, socket registry, request budgets and queue. First measure outbound bandwidth, per-socket serialization and synchronized history and ranking reads. Cache public snapshots and serialized frames, paginate rankings, shard socket fan-out through pub/sub, coordinate a single simulator writer, move rate limits and budgets to shared storage, and use durable workers with claims and provider-side spend caps. Monitor delivery percentiles, queue age, moderation failures and cost per task. These scaling changes are outside this phase.
+The current single process owns the simulator, socket registry and provider budgets. At 100,000 viewers and one delivery every 2.5 seconds, a single match averages 40,000 ball writes per second with bursts of 100,000. A hypothetical 4 KiB frame would require about 164 MB/s before TLS, replay, chat and commentary. Measure actual frame sizes and peak egress first.
+
+1. Keep a fenced writer per match. Publish committed sequences to a durable stream partitioned by match. Recover gaps from MongoDB after writer or broker failure.
+2. Distribute sockets across gateways behind a WebSocket-aware load balancer. Each gateway subscribes once per active match, serializes once and keeps bounded per-client queues. Preserve register-before-replay and cursor deduplication. Cache shared history pages to absorb reconnect bursts.
+3. Cache public score snapshots and paginate rankings. Keep private prediction reads separate. Share authentication throttles, moderation limits and provider budgets across replicas. Move generation to workers with expiring claims, idempotent writes and one cached result per ball.
+4. Load-test gradual joins and mass reconnects. Monitor p95 and p99 commit-to-client latency, memory per socket, replay backlog, queue age, failed moderation and token spend. These are proposed changes. The automated benchmark exercises 50 local clients.
