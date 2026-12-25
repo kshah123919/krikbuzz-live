@@ -8,6 +8,8 @@ import cors from 'cors'
 export function createApp(config, store, simulator, ai = createAI(config), notify = () => {}) {
   const app = express()
   app.disable('x-powered-by')
+  // Enable only behind a single ingress which replaces or appends the real client IP.
+  if (config.TRUST_PROXY_HOPS === '1') app.set('trust proxy', 1)
   app.use(cors({ origin: [config.CLIENT_ORIGIN] }))
   app.use(express.json({ limit: '32kb' }))
   app.get('/api/health', (_req, res) => res.json({ status: 'ok' }))

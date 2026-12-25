@@ -160,3 +160,6 @@ vite.config.ts.timestamp-*
 *.pem
 *.key
 .mongodb-data/
+
+# Local deployment provider metadata
+.vercel/

@@ -1,3 +1,4 @@
+import { apiFetch } from './transport'
 import { useState, type FormEvent } from 'react'
 import { Card } from '@/components/ui/card'
 import { fanHeaders, type User } from './Account'
@@ -20,7 +21,7 @@ function Composer({ path, onMessage }: { path: string; onMessage?: (message: Mes
     setAnswer('')
     setLoading(true)
     try {
-      const res = await fetch(path, {
+      const res = await apiFetch(path, {
         method: 'POST', headers: { 'Content-Type': 'application/json', ...(onMessage ? fanHeaders() : {}) },
         body: JSON.stringify(onMessage ? { text } : { question: text }), signal: AbortSignal.timeout(30000)
       })

@@ -210,3 +210,7 @@ The browser check starts its own Express and Vite servers and uses a disposable 
 ### Remaining verification
 
 Local latency measures loopback delivery. It excludes mobile networks, a public TLS proxy and production load. Browser width checks do not substitute for physical devices or assistive technology testing. Continuous coverage requires sufficient request and token quotas. Generation errors can leave individual balls unavailable even after one repair. No deployment or public access is part of these checks.
+
+## Phase 8 deployment preparation
+
+See the [manual deployment and capacity guide](DEPLOYMENT.md) for Vercel, the native WebSocket backend, Atlas sizing, provider budgets and release checks. Production requires an explicit HTTPS CLIENT_ORIGIN. Local preview is unchanged.
