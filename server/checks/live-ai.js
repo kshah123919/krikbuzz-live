@@ -79,7 +79,9 @@ async function verify() {
     await queue.drain()
     await received(e => e.type === 'commentary' && e.seq === ball.seq)
     check(events.some(e => e.type === 'commentary' && e.seq === ball.seq && e.commentaryStatus === 'ready'), 'Commentary unavailable after scheduler attempts')
-    check(await store.Ball.exists({ seq: ball.seq, commentaryStatus: 'ready', commentary: { $type: 'string' } }),
+    const saved = await store.readBall(match._id, ball.seq)
+    check(saved.commentaryStatus === 'ready' && saved.commentary &&
+      events.some(e => e.type === 'commentary' && e.seq === ball.seq && e.commentary === saved.commentary),
       'Commentary missing from MongoDB')
   }
 

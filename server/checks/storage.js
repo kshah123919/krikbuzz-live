@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import mongoose from 'mongoose'
 import { teams, initialState, deliver, randomOutcome } from '../src/cricket.js'
+import { compact } from '../src/compact.js'
 import { Ball } from '../src/store.js'
 
 const db = 'capacity_' + randomUUID().replaceAll('-', '')
@@ -15,10 +16,12 @@ try {
     const rows = []
     for (let i = 0; i < 500; i++) {
       const next = deliver(teams, state, randomOutcome())
+      const before = state
       state = next.state
-      snapshotBytes += mongoose.mongo.BSON.calculateObjectSize(state)
-      rows.push({ matchId: 'demo', seq: ++seq, ...next.ball, state,
-        commentaryStatus: 'ready', commentary: 'x'.repeat(60) })
+      const row = compact({ matchId: 'demo', seq: ++seq, ...next.ball, commentaryStatus: 'ready' }, before)
+      snapshotBytes += row.cp?.length ?? 0
+      // Stress the fully populated layout with a selection ID on every sample.
+      rows.push({ ...row, k: 0 })
     }
     await Ball.insertMany(rows)
   }

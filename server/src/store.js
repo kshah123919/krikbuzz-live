@@ -1,3 +1,4 @@
+import { compact, expand, interval } from './compact.js'
 import mongoose from 'mongoose'
 import { teams, initialState, deliver, randomOutcome } from './cricket.js'
 
@@ -17,7 +18,8 @@ const ballSchema = new Schema({
   outcome: String, legal: Boolean, wicket: Boolean, freeHit: Boolean,
   runs: Number, batRuns: Number, total: Number, wickets: Number,
   overs: String, runRate: Number,
-  state: { type: Schema.Types.Mixed, required: true, select: false },
+  v: Number, cp: Buffer, k: Number,
+  state: { type: Schema.Types.Mixed, select: false },
   createdAt: { type: Date, default: Date.now }
 }, { versionKey: false, bufferCommands: false })
 ballSchema.index({ matchId: 1, seq: 1 }, { unique: true })
@@ -31,10 +33,63 @@ export async function ensureDemo() {
     { upsert: true, returnDocument: 'after' }).lean()
 }
 
+// Reconstruct only from the checkpoint containing the first requested ball.
+// A fixed upper bound excludes writes that race a replay or history response.
+export async function* range(match, since, through) {
+  if (since >= through) return
+  let seq = since - since % interval
+  let state
+  const rows = Ball.find({ matchId: match._id, seq: { $gt: seq, $lte: through } })
+    .readConcern('majority').select('+state -_id').sort({ seq: 1 }).lean().cursor({ batchSize: 128 })
+  try {
+    for await (const row of rows) {
+      if (row.seq !== ++seq) throw new Error('Delivery gap')
+      const event = expand(match.teams, state, row)
+      state = event.state
+      if (seq > since) yield event
+    }
+    if (seq !== through) throw new Error('Incomplete delivery range')
+  } finally {
+    await rows.close()
+  }
+}
+
+// Pending sequences can be sparse after retries. Read each necessary block once.
+export async function selectedBalls(matchId, sequences) {
+  if (!sequences.length) return []
+  const match = await Match.findById(matchId).lean()
+  const selected = new Set(sequences)
+  const events = []
+  let first = 0
+  while (first < sequences.length) {
+    let last = first
+    while (last + 1 < sequences.length && sequences[last + 1] - sequences[first] < interval) last++
+    for await (const ball of range(match, sequences[first] - 1, sequences[last])) {
+      if (selected.has(ball.seq)) events.push(ball)
+    }
+    first = last + 1
+  }
+  return events
+}
+
+export async function readBall(matchId, seq) {
+  const match = await Match.findById(matchId).lean()
+  if (!match) return null
+  seq ??= await watermark(matchId)
+  if (!seq) return null
+  for await (const event of range(match, seq - 1, seq)) return event
+}
+
+// Recheck the committed head even after an ambiguous write. The cache is
+// bounded to the single most recent snapshot and never supplies commentary.
+let cached
 async function latest(match) {
-  const last = await Ball.findOne({ matchId: match._id })
-    .readConcern('majority').sort({ seq: -1 }).select('seq state').lean()
-  return last ?? { seq: 0, state: initialState(match.teams) }
+  const head = await Ball.findOne({ matchId: match._id })
+    .readConcern('majority').sort({ seq: -1 }).select('seq').lean()
+  if (!head) return { seq: 0, state: initialState(match.teams) }
+  if (cached?.id === String(head._id) && cached.seq === head.seq) return cached
+  const { state } = await readBall(match._id, head.seq)
+  return { seq: head.seq, state }
 }
 
 export async function listMatches() {
@@ -45,9 +100,18 @@ export async function listMatches() {
   }))
 }
 
+export async function historyRows(matchId, since) {
+  const match = await Match.findById(matchId).lean()
+  if (!match) return null
+  return range(match, since, await watermark(matchId))
+}
+
 export async function history(matchId, since) {
-  if (!await Match.exists({ _id: matchId })) return null
-  return Ball.find({ matchId, seq: { $gt: since } }).readConcern('majority').select('-_id').sort({ seq: 1 }).lean()
+  const rows = await historyRows(matchId, since)
+  if (!rows) return null
+  const balls = []
+  for await (const { state, ...ball } of rows) balls.push(ball)
+  return balls
 }
 
 // One simulator process owns this match. Keep validation + insertion together
@@ -73,7 +137,8 @@ async function persist(match, outcome, commentaryEnabled) {
   const last = await latest(match)
   const { ball, state } = deliver(match.teams, last.state, outcome)
   const event = { matchId: match._id, seq: last.seq + 1, ...ball, commentaryStatus: commentaryEnabled ? 'pending' : 'unavailable' }
-  const saved = await new Ball({ ...event, state }).save({ w: 'majority', j: true })
+  const saved = await new Ball(compact(event, last.state)).save({ w: 'majority', j: true })
+  cached = { id: String(saved._id), seq: event.seq, state: structuredClone(state) }
   return { ...event, state, createdAt: saved.createdAt }
 }
 
@@ -83,7 +148,7 @@ export async function watermark(matchId) {
   return last?.seq ?? 0
 }
 
-export function replayBatch(matchId, since, through) {
-  return Ball.find({ matchId, seq: { $gt: since, $lte: through } })
-    .readConcern('majority').select('+state -_id').sort({ seq: 1 }).limit(32).lean()
+export async function replayBatch(matchId, since, through) {
+  const match = await Match.findById(matchId).lean()
+  return Array.fromAsync(range(match, since, Math.min(through, since + 32)))
 }

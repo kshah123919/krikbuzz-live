@@ -1,28 +1,6 @@
-import { Ball } from './store.js'
+import { choices, selection } from './phrases-v1.js'
+import { Ball, selectedBalls } from './store.js'
 import { commentaryFormat, repairFormat } from './commentary-format.js'
-
-function choices(ball) {
-  const { seq, cycle, innings, striker, bowler, total, wickets, overs, outcome, runs, state } = ball
-  const context = { seq, cycle, innings, striker, bowler, total, wickets, overs, outcome,
-    runs, target: state.target, result: state.result, team: state.innings[innings - 1].team }
-  const outcomes = {
-    'wide': ['Wide from ' + bowler + '.', 'A wide adds an extra.'],
-    'no-ball': ['No-ball from ' + bowler + '.', 'One extra for the no-ball.'],
-    'wicket': [bowler + ' bowls ' + striker + '!', 'Bowled! ' + striker + ' departs.'],
-    '0': [bowler + ' keeps it scoreless.', 'No run for ' + striker + '.'],
-    '4': ['Four for ' + striker + '!', striker + ' finds the boundary!'],
-    '6': ['Six for ' + striker + '!', striker + ' clears the rope!']
-  }
-  const openings = outcomes[outcome] ?? [striker + ' takes ' + runs + (runs === 1 ? ' run.' : ' runs.'), runs + ' off ' + bowler + '.']
-  const score = total + '/' + wickets
-  const endings = [context.team + ' ' + score + '.', score + ' after ' + overs + ' overs.']
-  if (state.result) endings.push(state.result === 'tie' ? 'Match tied!' : state.result + ' win!')
-  else if (innings === 2) endings.push((state.target - total) + ' more needed.')
-  else if (state.target) endings.push('Target set at ' + state.target + '.')
-  const starts = Object.fromEntries(openings.map((text, i) => ['start' + i, text]))
-  const finishes = Object.fromEntries(endings.map((text, i) => ['end' + i, text]))
-  return { context, starts, finishes }
-}
 
 async function describe(ai, balls, compact) {
   const deliveries = balls.map(choices)
@@ -52,8 +30,9 @@ export function commentaryQueue(ai, notify) {
 
   async function finish(ball, commentaryStatus, commentary) {
     const { matchId, seq } = ball
+    const fields = commentary ? { k: selection(ball, commentary) } : {}
     const result = await Ball.updateOne({ matchId, seq, commentaryStatus: 'running' },
-      { $set: { commentaryStatus, commentary } })
+      { $set: { commentaryStatus, ...fields } })
     if (result.modifiedCount) notify({ type: 'commentary', matchId, seq, commentaryStatus, commentary })
   }
 
@@ -100,14 +79,14 @@ export function commentaryQueue(ai, notify) {
     while (!stopped && active.size < 2) {
       if (pausedUntil > Date.now()) return wake(pausedUntil - Date.now())
       const filter = { matchId, commentaryStatus: 'pending', seq: { $lte: through } }
-      const balls = await Ball.find(filter).select('+state').sort({ seq: 1 }).limit(size).lean()
+      const balls = await Ball.find(filter).select('seq createdAt').sort({ seq: 1 }).limit(size).lean()
       if (!balls.length || stopped) return
       // A flush may race a read started before the latest delivery was enqueued.
       if (flushing && balls.length < size && through > filter.seq.$lte) continue
       const remaining = balls[0].createdAt.getTime() + waitMs - Date.now()
       if (!flushing && balls.length < size && remaining > 0) return wake(remaining)
       const claimed = []
-      for (const ball of balls) {
+      for (const ball of await selectedBalls(matchId, balls.map(b => b.seq))) {
         const result = await Ball.updateOne({ matchId, seq: ball.seq, commentaryStatus: 'pending' },
           { $set: { commentaryStatus: 'running' } })
         if (result.modifiedCount) claimed.push(ball)
