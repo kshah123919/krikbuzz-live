@@ -115,7 +115,7 @@ If the score stays on Reconnecting, check Network → WS in the browser. The mat
 1. Run `npm run preview` and check the printed branch and commit. A dirty checkout or feature branch intentionally stays on its own code. Open the printed root URL in a fresh tab. A valid session goes to the dashboard. New visitors see login. A bookmark to /dashboard always permits guests.
 2. The launcher probes Vite using the expected forwarded Host and Origin. It waits for the next numbered demo delivery before announcing readiness. This verifies the internal path through Vite and Express. GitHub's private forwarding gateway is outside this check.
 3. The dashboard says Live after applying a WebSocket ball. If upgrades fail or the stream stalls, it reconnects and fetches the current score and contiguous missed history over HTTP. Updating via HTTP means the scoreboard is refreshing at a slower cadence. A failed HTTP refresh shows a disconnected warning.
-4. If HTTP works but WSS fails, check the browser Network panel for the match socket and compare its Origin with the launcher's printed HTTPS origin. An origin rejection logs the expected origin on the server. An HTTP 401 or 403 upstream may require refreshing GitHub's private-port session. Keep port visibility private and never share authentication cookies or headers.
+4. If HTTP works but WSS fails, check the browser Network panel for the match socket and compare its Origin with the launcher's printed HTTPS origin. An origin rejection logs expected and sanitized received origins. Codespaces development also permits HTTP loopback on port 5173 for local forwarding. Production retains the single configured origin. An HTTP 401 or 403 upstream may require refreshing GitHub's private-port session. Keep port visibility private and never share authentication cookies or headers.
 
 ## Phase 5 predictions
 
@@ -230,7 +230,7 @@ Recognition depends on browser support, microphone permission, language and conn
 
 Open /dashboard online at least once and wait for a score. Use the browser's install or Add to Home Screen option if supported. The installed app opens the public dashboard. Disconnect and reload /dashboard to see the timestamped last known score, batting and bowling. The offline view is read-only. Return online to reconnect and catch up. If storage is disabled, evicted or cleared, a previous score may be unavailable.
 
-The production build generates sw.js and fingerprinted shell assets. Vercel uses the existing build command. Development mode deliberately avoids installing a worker. To try the production client locally, leave VITE_API_ORIGIN unset, run the API on port 3000 with local MongoDB, then run these commands from the repository root with port 5173 free.
+The production build generates sw.js and fingerprinted shell assets. Vercel uses the existing build command. Development mode deliberately avoids installing a worker. Codespaces dev also omits the manifest to avoid GitHub sign-in redirects. Production keeps the same-origin manifest with credentials. To try the production client locally, leave VITE_API_ORIGIN unset, run the API on port 3000 with local MongoDB, then run these commands from the repository root with port 5173 free.
 
 ```sh
 npm run build
@@ -249,7 +249,7 @@ Push is best effort. Browser/OS settings, delivery expiry and Render Free sleepi
 
 ### Bonus verification
 
-Run the existing MongoDB-backed tests, production build and browser checks. For the additional Chromium checks use `node scripts/browser-check.cjs --bonus` after building with VITE_API_ORIGIN unset. This uses the same optional Playwright setup as the standard browser check and expects free ports 3000 and 5173. Set SCREENSHOTS to a directory for captures.
+Run the existing MongoDB-backed tests, production build and browser checks. Run `node scripts/browser-check.cjs --codespaces` to check real loopback WebSocket frames with simulated Codespaces metadata. This does not test GitHub forwarding. For the additional Chromium checks use `node scripts/browser-check.cjs --bonus` after building with VITE_API_ORIGIN unset. This uses the same optional Playwright setup as the standard browser check and expects free ports 3000 and 5173. Set SCREENSHOTS to a directory for captures.
 
 Browser tests use real service worker registration, offline reload, API and WebSocket recovery. Recognition, speech playback, provider responses, browser push subscriptions and incoming push events are simulated. Server tests generate signed encrypted Web Push requests and validate MongoDB subscription handling without contacting a gateway. Validate microphone accuracy, audible playback, device installation and remote push delivery separately on a supported phone.
 

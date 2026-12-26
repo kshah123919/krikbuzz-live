@@ -148,7 +148,30 @@ async function run(browser) {
 ;(async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
   try {
-    if (process.argv.includes('--bonus')) {
+    if (process.argv.includes('--codespaces')) {
+      Object.assign(env, {
+        CODESPACES: 'true', CODESPACE_NAME: 'krik-check',
+        GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: 'example.invalid'
+      })
+      await backend()
+      await ready(launch('node_modules/vite/bin/vite.js', 'client', '--port', '5173', '--strictPort'), root)
+      const page = await browser.newPage()
+      const balls = []
+      page.on('websocket', ws => {
+        if (!ws.url().includes('/ws?matchId=')) return
+        ws.on('framereceived', ({ payload }) => {
+          const event = JSON.parse(payload)
+          if (event.type === 'ball') balls.push(event.seq)
+        })
+      })
+      await page.goto(root + '/dashboard')
+      assert.equal(await page.locator('link[rel=manifest]').count(), 0)
+      await page.getByText('● Live', { exact: true }).waitFor({ timeout: 10000 })
+      await wait(3000)
+      assert.ok(balls.length >= 2)
+      balls.forEach((seq, i) => assert.equal(seq, balls[0] + i))
+      console.log('Chromium loopback with Codespaces metadata, ordered WS deliveries', balls)
+    } else if (process.argv.includes('--bonus')) {
       const { ensureDemo, appendDelivery } = await import('../server/src/store.js')
       await mongoose.connect(url)
       const match = await ensureDemo()

@@ -17,7 +17,9 @@ globalThis.fetch = async (url, options) => {
     rejectBatch = false
     return Response.json({ error: { code: 'json_validate_failed' } }, { status: 400 })
   }
-  const keys = JSON.parse(options.body).response_format.json_schema?.schema.required
+  const format = JSON.parse(options.body).response_format
+  const keys = deliveries && format.type === 'json_object' && messages[0].content.includes('ball_')
+    ? deliveries.map(d => 'ball_' + d.context.seq) : format.json_schema?.schema.required
   if (keys?.includes('batting')) return Response.json({ choices: [{ message: { content: JSON.stringify({ batting: 'batting0', bowling: 'bowling0', match: 'match0' }) } }] })
   if (deliveries && keys?.every(key => key.startsWith('ball_'))) {
     const content = JSON.stringify(Object.fromEntries(keys.map(key => [key, 'start0_end0'])))

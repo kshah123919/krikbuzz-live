@@ -48,6 +48,11 @@ test('invalid cursors, origins and match IDs are rejected', { timeout: 3000 }, a
     await assert.rejects(once(new WebSocket(url + cursor), 'open'), /400/)
   }
   await assert.rejects(once(new WebSocket(url + 0, { origin: 'https://other.example' }), 'open'), /400/)
+  const logs = []
+  t.mock.method(console, 'warn', (...args) => logs.push(JSON.stringify(args)))
+  await assert.rejects(once(new WebSocket(url + 0, { origin: 'https://private@evil.example/secret?q=private' }), 'open'), /400/)
+  assert.match(logs.join(''), /expected.*localhost:5173.*received.*evil.example/)
+  assert.doesNotMatch(logs.join(''), /secret|private/)
   for (const address of [url + 1, url.replace('demo', 'missing') + 0]) {
     assert.equal((await once(new WebSocket(address), 'close'))[0], 1008)
   }

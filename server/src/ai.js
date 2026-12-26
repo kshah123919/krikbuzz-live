@@ -19,15 +19,20 @@ function rejectionDetails(error) {
   return { code, field }
 }
 
-function groqOptions(model, schema) {
+function groqOptions(model, schema, batch, repair) {
   if (!/^openai\/gpt-oss-(20|120)b$/.test(model)) {
     return { response_format: { type: 'json_object' }, max_completion_tokens: 256 }
+  }
+  // A second strict schema can trigger the same upstream validator failure.
+  // JSON mode is only for the single repair pass. Local per-ball checks still apply.
+  if (repair) return {
+    reasoning_effort: 'low', max_completion_tokens: 512, response_format: { type: 'json_object' }
   }
   // GPT-OSS counts reasoning against the completion limit. Constrain the
   // final answer at decoding time and validate it again locally.
   const json = wireSchema(schema)
   return {
-    reasoning_effort: 'low', max_completion_tokens: 1024,
+    reasoning_effort: 'low', max_completion_tokens: batch ? 640 : 1024,
     response_format: { type: 'json_schema', json_schema: { name: 'result', strict: true, schema: json } }
   }
 }
@@ -37,7 +42,7 @@ export function createAI(config, request = fetch, timeout = 8000, interactiveMs 
   const usage = { providers: {}, calls: 0, tokens: 0, failures: 0, retries: 0, repairs: 0, rateLimits: 0, fallbacks: 0 }
   const scheduler = createScheduler(config, usage, timeout, interactiveMs)
 
-  async function run(instructions, data, schema, task = 'chat', validateBatch) {
+  async function run(instructions, data, schema, task = 'chat', validateBatch, repair = false) {
     if (!enabled) {
       console.warn('AI unavailable', { task, reason: 'check_provider_and_key' })
       throw new Unavailable()
@@ -46,10 +51,11 @@ export function createAI(config, request = fetch, timeout = 8000, interactiveMs 
     const input = JSON.stringify(data)
     const geminiOptions = { responseMimeType: 'application/json', maxOutputTokens: 512 }
     if (validateBatch) geminiOptions.responseJsonSchema = wireSchema(schema)
+    const groqSettings = groqOptions(config.GROQ_MODEL, schema, Boolean(validateBatch), repair)
     const estimates = {}
     for (const name of [config.AI_PROVIDER, config.AI_FALLBACK_PROVIDER].filter(Boolean)) {
       const groq = name === 'groq'
-      const options = groq ? groqOptions(config.GROQ_MODEL, schema) : geminiOptions
+      const options = groq ? groqSettings : geminiOptions
       // Estimate input plus the full output budget. Reconcile reported totals after completion.
       estimates[name] = Math.ceil(Buffer.byteLength(system + input + JSON.stringify(options)) / 3) +
         (options.max_completion_tokens ?? 512)
@@ -74,7 +80,7 @@ export function createAI(config, request = fetch, timeout = 8000, interactiveMs 
         contents: [{ role: 'user', parts: [{ text: input }] }],
         generationConfig: geminiOptions
       } : {
-        model, ...groqOptions(model, schema),
+        model, ...groqSettings,
         messages
       }
       return post(url, auth, body, remaining)

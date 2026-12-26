@@ -3,7 +3,7 @@ import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createApp } from '../src/app.js'
-import { readConfig } from '../src/config.js'
+import { readConfig, socketOrigins } from '../src/config.js'
 
 const config = readConfig({})
 const server = createApp(config).listen(0, '127.0.0.1')
@@ -57,7 +57,12 @@ test('Codespaces development selects only the forwarded frontend origin', () => 
     CLIENT_ORIGIN: 'http://localhost:5173'
   }
   assert.equal(readConfig(env).CLIENT_ORIGIN, 'https://krik-check-5173.app.github.dev')
+  const config = readConfig(env)
+  assert.deepEqual(socketOrigins(config, env), [config.CLIENT_ORIGIN,
+    'http://localhost:5173', 'http://127.0.0.1:5173', 'http://[::1]:5173'])
+  assert.deepEqual(socketOrigins({ ...config, NODE_ENV: 'production' }, env), [config.CLIENT_ORIGIN])
   const custom = 'https://sports.example.org'
+  assert.deepEqual(socketOrigins(readConfig({ ...env, CLIENT_ORIGIN: custom }), env), [custom])
   assert.equal(readConfig({ ...env, CLIENT_ORIGIN: custom }).CLIENT_ORIGIN, custom)
   assert.equal(readConfig({ ...env, CODESPACES: 'false' }).CLIENT_ORIGIN, env.CLIENT_ORIGIN)
   assert.throws(() => readConfig({ ...env, NODE_ENV: 'production', JWT_SECRET: randomBytes(32).toString('hex'),

@@ -69,6 +69,7 @@ test('durable batch coverage, timed partial flush, alternate provider and sequen
   assert.equal(ai.usage.fallbacks, 4)
   assert.equal(requests[0].body.model, 'openai/gpt-oss-20b')
   const format = requests[0].body.response_format
+  assert.equal(requests[0].body.max_completion_tokens, 640)
   assert.equal(format.type, 'json_schema')
   assert.equal(format.json_schema.strict, true)
   assert.deepEqual(format.json_schema.schema.properties.lines.items.properties.seq.enum, ['1','2','3','4','5'])
@@ -113,8 +114,10 @@ test('Groq partial output preserves persisted rows and only repairs ambiguous or
       return Response.json({ error: { code: 'json_validate_failed', message: 'private error in response_format',
         failed_generation: 'private-values' } }, { status: 400 })
     } else if (calls.length === 4) {
-      const schema = JSON.parse(options.body).response_format.json_schema.schema
-      assert.deepEqual(schema.required, ids.map(id => 'ball_' + id))
+      const body = JSON.parse(options.body)
+      assert.equal(body.response_format.type, 'json_object')
+      assert.equal(body.max_completion_tokens, 512)
+      assert.deepEqual(Object.keys(deliveries[0].context), ['seq'])
       const content = JSON.stringify(Object.fromEntries(ids.map(id => ['ball_' + id, 'start1_end0'])))
       return Response.json({ choices: [{ message: { content } }] })
     } else if (calls.length === 5 || calls.length === 6) {
