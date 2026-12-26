@@ -1,3 +1,4 @@
+import { Summary } from './summaries.js'
 import { registerWickets } from './wickets.js'
 import { pipeline } from 'node:stream/promises'
 import { registerCommunity } from './community.js'
@@ -25,6 +26,12 @@ export function createApp(config, store, simulator, ai = createAI(config), notif
   registerCommunity(app, config.JWT_SECRET, ai, notify)
   app.get('/api/matches', async (_req, res) => {
     res.json({ matches: await store.listMatches() })
+  })
+  app.get('/api/matches/:id/summaries', async (req, res) => {
+    if (await store.watermark(req.params.id) === null) return res.status(404).json({ error: 'Unknown match' })
+    const summaries = await Summary.find({ matchId: req.params.id }).sort({ cycle: -1, innings: -1 })
+      .limit(2).select('-_id').lean()
+    res.set('Cache-Control', 'no-store').json({ summaries })
   })
   app.get('/api/matches/:id/balls', async (req, res) => {
     const since = req.query.since ?? '0'

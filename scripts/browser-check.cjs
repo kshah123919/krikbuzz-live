@@ -149,6 +149,12 @@ async function run(browser) {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
   try {
     if (process.argv.includes('--bonus')) {
+      const { ensureDemo, appendDelivery } = await import('../server/src/store.js')
+      await mongoose.connect(url)
+      const match = await ensureDemo()
+      await appendDelivery(match, 6)
+      for (let i = 0; i < 10; i++) await appendDelivery(match, 'wicket')
+      await mongoose.disconnect()
       await backend()
       await ready(launch('node_modules/vite/bin/vite.js', 'preview', 'client', '--port', '5173', '--strictPort'), root)
       await require('./bonus-check.cjs')(browser, root)

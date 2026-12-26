@@ -148,11 +148,12 @@ export function createScheduler(config, usage, timeout, interactiveMs) {
       const response = await job.send(provider.name, Math.min(timeout, job.deadline - Date.now()))
       const retrySeconds = observe(provider, response)
       if (response.status !== 429 && provider.until <= Date.now()) provider.probe = false
-      if (response.status === 429 || (response.status >= 500 && task !== 'commentary' && job.attempts === 1)) {
+      if (response.status === 429 || (response.status >= 500 && !job.background && job.attempts === 1)) {
         await response.body?.cancel()
         const reason = response.status === 429 ? 'provider_quota' : 'provider_unavailable'
         if (response.status === 429) usage.rateLimits++
         console.warn('AI retry decision', { provider: provider.name, task, reason, status: response.status, retrySeconds })
+        if (task === 'summary') return reject(job, reason)
         if (job.attempts >= 3 || closed) return reject(job, closed ? 'shutdown' : 'retry_limit')
         job.ready = Date.now() + (response.status === 429 ? 0 : 200)
         queue.push(job)
@@ -212,7 +213,7 @@ export function createScheduler(config, usage, timeout, interactiveMs) {
   }
 
   function schedule(task, send, parse, estimates) {
-    const background = task === 'commentary'
+    const background = task === 'commentary' || task === 'summary'
     return new Promise((resolve, rejectPromise) => {
       const job = { task, send, parse, estimates, background, attempts: 0, ready: 0, resolve, reject: rejectPromise,
         deadline: Date.now() + (background ? 90000 : interactiveMs) }

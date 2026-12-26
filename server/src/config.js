@@ -1,6 +1,12 @@
 import { z } from 'zod'
 
 const schema = z.object({
+  REDIS_URL: z.url({ protocol: /^rediss?$/ }).optional(),
+  INSTANCE_ROLE: z.enum(['writer', 'gateway']).default('writer'),
+  WRITER_ORIGIN: z.url({ protocol: /^https?$/ }).refine(value => {
+    const url = new URL(value)
+    return url.origin === value && (url.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(url.hostname))
+  }).optional(),
   AI_PROVIDER: z.enum(["", "gemini", "groq", "ollama"]).default(""),
   OLLAMA_MODEL: z.enum(['qwen2.5:1.5b', 'llama3.2:1b', 'llama3.2:3b']).default('qwen2.5:1.5b'),
   COMMENTARY_BATCH_SIZE: z.coerce.number().int().min(3).max(5).default(4),
@@ -52,6 +58,9 @@ export function readConfig(env) {
     throw new Error('Invalid configuration for ' + result.error.issues.map(i => i.path.join('.')).join(', '))
   }
   const config = result.data
+  if (config.INSTANCE_ROLE === 'gateway' && (!config.REDIS_URL || !config.WRITER_ORIGIN || !config.MONGODB_URI)) {
+    throw new Error('Gateway requires REDIS_URL, WRITER_ORIGIN and MONGODB_URI')
+  }
   if (config.NODE_ENV === 'production' && !config.CLIENT_ORIGIN.startsWith('https://')) {
     throw new Error('Production requires an explicit HTTPS CLIENT_ORIGIN')
   }

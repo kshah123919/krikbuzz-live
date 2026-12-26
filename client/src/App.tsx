@@ -1,3 +1,4 @@
+import { InningsRecap } from './InningsRecap'
 import { WicketAlerts } from './WicketAlerts'
 import { Community } from './Community'
 import { useState } from 'react'
@@ -102,6 +103,7 @@ function Dashboard() {
         {offline && !balls.length ? <Card id="deliveries" className="p-5">Delivery history requires a connection.</Card> : <Feed balls={balls} />}
       </div>
       {!offline && <>
+      <InningsRecap id={match.id} revision={revision} />
       <Predictions matchId={match.id} cycle={match.cycle} innings={match.innings.length}
         complete={!!match.result} last={balls[0]} revision={revision} user={user} />
       <Community id={match.id} status={status} messages={messages} chatState={chatState} addMessage={addMessage} user={user} />

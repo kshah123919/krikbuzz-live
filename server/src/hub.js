@@ -1,6 +1,6 @@
 import { WebSocket, WebSocketServer } from 'ws'
 
-export function attachHub(server, store, origin, heartbeatMs = 30000) {
+export function attachHub(server, store, origin, heartbeatMs = 30000, available = () => true) {
   const hub = new WebSocketServer({ noServer: true, maxPayload: 1024 })
   const clients = new Map()
 
@@ -56,6 +56,7 @@ export function attachHub(server, store, origin, heartbeatMs = 30000) {
   }
 
   function upgrade(req, socket, head) {
+    if (!available()) return socket.end('HTTP/1.1 503 Unavailable\r\nConnection: close\r\n\r\n')
     const reject = () => socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n')
     if (req.headers.origin !== undefined && req.headers.origin !== origin) {
       console.warn('WebSocket origin mismatch. Expected', origin)
@@ -93,6 +94,9 @@ export function attachHub(server, store, origin, heartbeatMs = 30000) {
         if (socket.bufferedAmount > 512 * 1024) socket.terminate()
         else socket.send(message)
       }
+    },
+    disconnect() {
+      for (const socket of clients.keys()) socket.terminate()
     },
     close() {
       clearInterval(heartbeat)

@@ -128,13 +128,14 @@ export async function withMatchWrite(id, operation) {
   }
 }
 
-export function appendDelivery(match, outcome = randomOutcome(), commentaryEnabled = false) {
-  return withMatchWrite(match._id, () => persist(match, outcome, commentaryEnabled))
+export function appendDelivery(match, outcome = randomOutcome(), commentaryEnabled = false, check) {
+  return withMatchWrite(match._id, () => persist(match, outcome, commentaryEnabled, check))
 }
 
-async function persist(match, outcome, commentaryEnabled) {
+async function persist(match, outcome, commentaryEnabled, check) {
   // Re-read on every tick, including after a restart or an ambiguous write error.
   const last = await latest(match)
+  check?.()
   const { ball, state } = deliver(match.teams, last.state, outcome)
   const event = { matchId: match._id, seq: last.seq + 1, ...ball, commentaryStatus: commentaryEnabled ? 'pending' : 'unavailable' }
   const saved = await new Ball(compact(event, last.state)).save({ w: 'majority', j: true })
