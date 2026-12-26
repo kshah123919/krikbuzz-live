@@ -1,3 +1,4 @@
+import { Dictate, Playback } from './Voice'
 import { apiFetch } from './transport'
 import { useState, type FormEvent } from 'react'
 import { Card } from '@/components/ui/card'
@@ -45,11 +46,16 @@ function Composer({ path, onMessage }: { path: string; onMessage?: (message: Mes
         onChange={e => { setText(e.target.value); setAnswer(''); setError('') }}
         placeholder={onMessage ? 'Cheer on your team…' : 'Ask about this match…'} />
     </label>
+    {!onMessage && <Dictate key={text + String(loading)} disabled={loading}
+      onText={transcript => { setText(transcript); setAnswer(''); setError('') }} />}
     <button disabled={loading || !text.trim()} className={button}>
       {onMessage ? loading ? 'Checking message…' : 'Send message' : loading ? 'Checking match data…' : 'Ask the match'}
     </button>
     {error && <p role="alert" className="text-rose-800">{error}</p>}
-    {answer && <p role="status" className="rounded-xl bg-emerald-50 p-3">{answer}</p>}
+    {answer && <div className="rounded-xl bg-emerald-50 px-3 pt-3">
+      <p role="status">{answer}</p>
+      <Playback answer={answer} />
+    </div>}
   </form>
 }
 
