@@ -150,3 +150,50 @@ test('Groq partial output preserves persisted rows and only repairs ambiguous or
   assert.match(output, /"status":200.*invalid_json/)
   assert.doesNotMatch(output, /private|deliveries|striker/)
 })
+
+test('old pending work expires, long quota blocks end visibly and new balls recover', {
+  skip: !uri, timeout: 10000
+}, async t => {
+  const dbName = 'backlog_' + randomUUID().replaceAll('-', '')
+  await mongoose.connect(uri, { dbName })
+  const match = await ensureDemo()
+  const events = []
+  let blocked = true
+  const ai = createAI(readConfig({ AI_PROVIDER: 'groq', GROQ_API_KEY: 'fixture' }), async (_, options) => {
+    const { deliveries } = JSON.parse(JSON.parse(options.body).messages[1].content)
+    const lines = deliveries.map(({ context }) => ({ seq: context.seq, opening: 'start0', ending: 'end0' }))
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ lines }) } }] })
+  })
+  ai.commentaryBlocked = () => blocked
+  const queue = commentaryQueue(ai, event => events.push(event))
+  t.after(async () => {
+    await queue.stop()
+    if (mongoose.connection.name === dbName) await mongoose.connection.dropDatabase()
+    await mongoose.disconnect()
+  })
+  for (let i = 0; i < 26; i++) await appendDelivery(match, 1, true)
+  await queue.recover('demo')
+  await queue.drain()
+  assert.equal(ai.usage.calls, 0)
+  assert.equal(events.length, 24)
+  assert.ok(events.every(e => e.commentaryStatus === 'quota_exhausted'))
+  assert.equal(queue.initialStatus(), 'quota_exhausted')
+  await appendDelivery(match, 1, queue.initialStatus())
+  blocked = false
+  assert.equal(queue.initialStatus(), 'pending')
+  for (let i = 0; i < 5; i++) queue.enqueue(await appendDelivery(match, 4, true))
+  await queue.drain()
+  const rows = await history('demo', 0)
+  assert.equal(rows.length, 32)
+  assert.ok(rows.slice(0, 2).every(r => r.commentaryStatus === 'unavailable'))
+  assert.ok(rows.slice(2, 27).every(r => r.commentaryStatus === 'quota_exhausted'))
+  assert.ok(rows.slice(27).every(r => r.commentaryStatus === 'ready'))
+  assert.equal(ai.usage.calls, 1)
+})
+
+test('a failed admission check skips AI safely without throwing into the simulator', () => {
+  const worker = commentaryQueue({
+    enabled: true, batching: {}, commentaryBlocked() { throw new Error('bad counter') }
+  }, () => {})
+  assert.equal(worker.initialStatus(), 'unavailable')
+})

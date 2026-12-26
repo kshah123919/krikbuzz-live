@@ -128,16 +128,18 @@ export async function withMatchWrite(id, operation) {
   }
 }
 
-export function appendDelivery(match, outcome = randomOutcome(), commentaryEnabled = false, check) {
-  return withMatchWrite(match._id, () => persist(match, outcome, commentaryEnabled, check))
+export function appendDelivery(match, outcome = randomOutcome(), commentary = false, check) {
+  const status = commentary === true || commentary === 'pending' ? 'pending'
+    : commentary === 'quota_exhausted' ? commentary : 'unavailable'
+  return withMatchWrite(match._id, () => persist(match, outcome, status, check))
 }
 
-async function persist(match, outcome, commentaryEnabled, check) {
+async function persist(match, outcome, commentaryStatus, check) {
   // Re-read on every tick, including after a restart or an ambiguous write error.
   const last = await latest(match)
   check?.()
   const { ball, state } = deliver(match.teams, last.state, outcome)
-  const event = { matchId: match._id, seq: last.seq + 1, ...ball, commentaryStatus: commentaryEnabled ? 'pending' : 'unavailable' }
+  const event = { matchId: match._id, seq: last.seq + 1, ...ball, commentaryStatus }
   const saved = await new Ball(compact(event, last.state)).save({ w: 'majority', j: true })
   cached = { id: String(saved._id), seq: event.seq, state: structuredClone(state) }
   return { ...event, state, createdAt: saved.createdAt }

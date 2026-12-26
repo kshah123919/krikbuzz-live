@@ -151,5 +151,5 @@ export function createAI(config, request = fetch, timeout = 8000, interactiveMs 
     return scheduler.schedule(task, send, parse, estimates)
   }
   const batching = { size: config.COMMENTARY_BATCH_SIZE, waitMs: config.COMMENTARY_MAX_WAIT_MS }
-  return { run, enabled, usage, batching, close: scheduler.close }
+  return { run, enabled, usage, batching, commentaryBlocked: scheduler.commentaryBlocked, close: scheduler.close }
 }

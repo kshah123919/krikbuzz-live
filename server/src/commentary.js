@@ -19,20 +19,30 @@ async function describe(ai, balls, compact) {
   }
   const { schema, validate } = commentaryFormat(deliveries)
   return ai.run(
-    'Compose one cricket line per delivery. Return JSON with a lines array. Each row must have seq ' +
-    '(copy context.seq as a decimal string), opening and ending. Choose only IDs from the same ' +
-    'delivery’s starts and finishes. Include each sequence exactly once. Prefer match results and chase context.',
+    'JSON lines: once per context.seq (string), choose opening from its starts IDs and ending from its finishes IDs. Prefer results or chase details.',
     { deliveries }, schema, 'commentary', validate)
 }
 
-// Pending Ball records are the backlog. Keep only two batches in memory and
-// never drop an older sequence just because a provider is cooling down.
+// Only the recent feed is eligible. Never spend tomorrow's calls draining
+// yesterday's backlog. The underlying deliveries remain replayable.
 export function commentaryQueue(ai, notify) {
   const { size, waitMs } = ai.batching
   const active = new Set()
   let matchId, timer, scanning, requested = false, stopped = false, flushing = false
   let through = 0
   let pausedUntil = 0
+
+  // Synchronous cached counters only. A broken budget check must never
+  // prevent a score from committing or trigger an unbudgeted request.
+  function initialStatus() {
+    if (!ai.enabled) return 'unavailable'
+    try {
+      return ai.commentaryBlocked() ? 'quota_exhausted' : 'pending'
+    } catch {
+      console.warn('Commentary capacity check unavailable')
+      return 'unavailable'
+    }
+  }
 
   async function finish(ball, commentaryStatus, commentary) {
     const { matchId, seq } = ball
@@ -43,7 +53,6 @@ export function commentaryQueue(ai, notify) {
   }
 
   async function work(balls) {
-    let retryAt
     let remaining = balls
     let reason = 'incomplete_batch'
     // One repair pass. Persist and publish valid rows before asking again.
@@ -56,7 +65,6 @@ export function commentaryQueue(ai, notify) {
         }
         lines = await describe(ai, remaining, pass === 1 && reason !== 'incomplete_batch')
       } catch (error) {
-        retryAt = error.retryAt
         reason = error.reason ?? 'unknown'
         if (['schema_mismatch', 'invalid_json', 'invalid_response', 'empty_content',
           'completion_truncated', 'json_generation_failed', 'structured_output_rejected'].includes(reason)) continue
@@ -69,9 +77,7 @@ export function commentaryQueue(ai, notify) {
       remaining = remaining.filter(ball => !lines.has(ball.seq))
     }
     if (!remaining.length) return
-    const defer = ['shutdown', 'queue_full', 'quota_deferred'].includes(reason)
-    const status = defer ? 'pending' : 'unavailable'
-    if (defer) pausedUntil = Math.max(pausedUntil, retryAt || Date.now() + 5000)
+    const status = reason.startsWith('quota_') ? 'quota_exhausted' : 'unavailable'
     console.warn('Commentary batch', { matchId, seq: remaining.map(b => b.seq), status, reason })
     for (const ball of remaining) await finish(ball, status)
   }
@@ -81,14 +87,33 @@ export function commentaryQueue(ai, notify) {
     timer = setTimeout(pump, ms)
   }
 
+  async function expire() {
+    const filter = { matchId, commentaryStatus: 'pending',
+      $or: [{ seq: { $lte: through - 24 } }, { createdAt: { $lt: new Date(Date.now() - 120000) } }] }
+    if (!ai.enabled) delete filter.$or
+    await Ball.updateMany(filter, { $set: { commentaryStatus: 'unavailable' } })
+  }
+
   async function scan() {
     while (!stopped && active.size < 2) {
       if (pausedUntil > Date.now()) return wake(pausedUntil - Date.now())
       const filter = { matchId, commentaryStatus: 'pending', seq: { $lte: through } }
       const balls = await Ball.find(filter).select('seq createdAt').sort({ seq: 1 }).limit(size).lean()
       if (!balls.length || stopped) return
+      if (balls[0].seq <= through - 24 || Date.now() - balls[0].createdAt.getTime() > 120000) {
+        await expire()
+        continue
+      }
       // A flush may race a read started before the latest delivery was enqueued.
       if (flushing && balls.length < size && through > filter.seq.$lte) continue
+      if (ai.commentaryBlocked?.()) {
+        for (const { seq } of balls) {
+          const result = await Ball.updateOne({ matchId, seq, commentaryStatus: 'pending' },
+            { $set: { commentaryStatus: 'quota_exhausted' } })
+          if (result.modifiedCount) notify({ type: 'commentary', matchId, seq, commentaryStatus: 'quota_exhausted' })
+        }
+        continue
+      }
       const remaining = balls[0].createdAt.getTime() + waitMs - Date.now()
       if (!flushing && balls.length < size && remaining > 0) return wake(remaining)
       const claimed = []
@@ -119,7 +144,7 @@ export function commentaryQueue(ai, notify) {
   }
 
   function enqueue(event) {
-    if (!ai.enabled) return
+    if (!ai.enabled || event.commentaryStatus !== 'pending') return
     matchId ??= event.matchId
     if (matchId !== event.matchId) throw new Error('Use a separate commentary queue per match')
     through = Math.max(through, event.seq)
@@ -134,6 +159,7 @@ export function commentaryQueue(ai, notify) {
     if (result.modifiedCount) console.warn('Interrupted commentary', { matchId, count: result.modifiedCount })
     const last = await Ball.findOne({ matchId }).sort({ seq: -1 }).select('seq').lean()
     through = last?.seq ?? 0
+    await expire()
     pump()
   }
 
@@ -151,5 +177,5 @@ export function commentaryQueue(ai, notify) {
     await drain()
     clearTimeout(timer)
   }
-  return { enqueue, recover, drain, stop }
+  return { initialStatus, enqueue, recover, drain, stop }
 }

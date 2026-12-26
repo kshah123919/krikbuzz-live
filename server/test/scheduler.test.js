@@ -158,3 +158,54 @@ test('positive remaining tokens below batch cost route the next job to Gemini be
   assert.equal(ai.usage.providers.groq.calls, 1)
   assert.equal(ai.usage.providers.gemini.calls, 1)
 })
+
+test('fresh request balance replaces a 23-hour soft reserve while hard limits stay enforced', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
+  const ai = createAI(config, async () => groq({
+    'x-ratelimit-limit-requests': '100', 'x-ratelimit-reset-requests': '82079s',
+    'x-ratelimit-remaining-requests': ai.usage.calls === 1 ? '10' : '30'
+  }))
+  await run(ai, 'chat')
+  assert.equal(ai.commentaryBlocked(), true)
+  await assert.rejects(run(ai, 'commentary'), { reason: 'quota_deferred' })
+  assert.equal(ai.usage.calls, 1)
+  await run(ai, 'ask')
+  assert.equal(ai.commentaryBlocked(), false)
+  await run(ai, 'commentary')
+  assert.equal(ai.usage.calls, 3)
+})
+
+test('85 commentary calls leave five Groq summaries and ten interactive calls per 100', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
+  const ai = createAI(readConfig({ AI_PROVIDER: 'groq', GROQ_API_KEY: 'fixture' }), async () => groq())
+  for (let i = 0; i < 85; i++) {
+    await run(ai, 'commentary')
+    t.mock.timers.tick(61000)
+  }
+  assert.ok(ai.commentaryBlocked())
+  await assert.rejects(run(ai, 'commentary'), { reason: 'quota_deferred' })
+  for (let i = 0; i < 5; i++) await run(ai, 'summary')
+  await assert.rejects(run(ai, 'summary'), { reason: 'quota_deferred' })
+  t.mock.timers.tick(61000)
+  for (let i = 0; i < 10; i++) await run(ai, i % 2 ? 'chat' : 'ask')
+  await assert.rejects(run(ai, 'ask'), { reason: 'quota_deadline' })
+  assert.equal(ai.usage.calls, 100)
+  t.mock.timers.tick(86400000)
+  assert.equal(ai.commentaryBlocked(), false)
+})
+
+test('after cooldown the summary runs after moderation and before queued commentary', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
+  const order = []
+  const ai = createAI(config, async (_, options) => {
+    order.push(JSON.parse(JSON.parse(options.body).messages[1].content).task)
+    return order.length === 1 ? limited(6) : groq()
+  })
+  const first = run(ai, 'commentary')
+  await flush()
+  const recap = run(ai, 'summary')
+  const chat = run(ai, 'chat')
+  t.mock.timers.tick(6000)
+  await Promise.all([first, recap, chat])
+  assert.deepEqual(order, ['commentary', 'chat', 'summary', 'commentary'])
+})
