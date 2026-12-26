@@ -119,7 +119,7 @@ export function useMatch(id: string) {
         const { balls } = await json(path + '/balls?since=' + Math.max(0, cursor - 24))
         if (abort.signal.aborted) return
         for (const { seq, commentaryStatus, commentary } of balls) {
-          if (commentaryStatus === 'ready' || commentaryStatus === 'unavailable') {
+          if (commentaryStatus === 'ready' || commentaryStatus === 'unavailable' || commentaryStatus === 'quota_exhausted') {
             applyUpdate({ seq, commentaryStatus, commentary })
           }
         }

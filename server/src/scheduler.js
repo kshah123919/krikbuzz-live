@@ -38,11 +38,14 @@ function observe(provider, response) {
     }
     const left = Number(remaining)
     const reserve = Math.ceil(Number(field('limit')) * 0.1)
-    if (unit === 'tokens' && Number.isFinite(left)) {
-      provider.balance = { left, reserve, until: now + (reset || delay || 60000) }
-    }
+    if (!Number.isFinite(left)) continue
+    // A soft reserve is a balance, not a Retry-After. Replace it with
+    // fresher evidence for the same resource, never clear a hard cooldown.
+    provider.balances.set(unit || 'generic', {
+      left, reserve: Number.isFinite(reserve) ? reserve : 0,
+      until: now + (reset || delay || 60000)
+    })
     if (left <= 0) delay = Math.max(delay, reset || delay || 60000)
-    else if (left <= reserve) provider.backgroundUntil = Math.max(provider.backgroundUntil, now + (reset || 60000))
   }
   if (status === 429) {
     delay ||= 60000
@@ -73,7 +76,7 @@ function availableAt(p, job, now) {
   const day = Math.floor(now / 86400000)
   if (day !== p.day) {
     p.day = day
-    p.spent = p.lines = p.tokens = p.lineTokens = 0
+    p.spent = p.lines = p.summaries = p.tokens = p.lineTokens = 0
   }
   while (p.charges.length && p.charges[0].time <= now - 60000) p.charges.shift()
   const tomorrow = (day + 1) * 86400000
@@ -84,15 +87,22 @@ function availableAt(p, job, now) {
     { at: minuteReset(p.recent, p.rpm, now), reason: 'requests_per_minute' },
     tokenReset(p.charges, now, cost, p.tpm, { limit: p.tpd, left: p.tpd - p.tokens, reset: tomorrow })
   ]
-  const balance = p.balance
-  if (balance?.until > now && cost > balance.left - (job.background ? balance.reserve : 0)) {
-    gates.push({ at: balance.until, reason: 'provider_tokens_remaining' })
+  // Hold five of Groq's 90 background calls for innings boundaries.
+  // Each summary consumes one held slot. Never touch the interactive reserve.
+  const held = job.task === 'commentary' && p.name === 'groq'
+    ? Math.max(0, Math.floor(p.daily * 0.05) - p.summaries) : 0
+  for (const [unit, balance] of p.balances) {
+    const tokens = unit === 'tokens'
+    const reserve = job.background ? balance.reserve + (tokens ? 0 : held) : 0
+    if (balance.until > now && (tokens ? cost : 1) > balance.left - reserve) {
+      gates.push({ at: balance.until, reason: 'provider_' + unit + '_remaining',
+        remaining: balance.left, reserved: reserve })
+    }
   }
   if (job.background) {
     const daily = Math.floor(p.tpd * 0.9)
     gates.push(
-      { at: p.backgroundUntil, reason: 'provider_reserve' },
-      { at: p.lines >= Math.floor(p.daily * 0.9) ? tomorrow : 0, reason: 'daily_request_reserve' },
+      { at: p.lines + held >= Math.floor(p.daily * 0.9) ? tomorrow : 0, reason: 'daily_request_reserve' },
       { at: minuteReset(p.background, Math.floor(p.rpm * 0.8), now), reason: 'minute_request_reserve' },
       tokenReset(p.charges.filter(c => c.background), now, cost, Math.floor(p.tpm * 0.8),
         { limit: daily, left: daily - p.lineTokens, reset: tomorrow })
@@ -106,7 +116,7 @@ export function createScheduler(config, usage, timeout, interactiveMs) {
     .filter(Boolean).map((name, i) => ({
       name, charges: [], tpm: i ? config.AI_FALLBACK_TPM : config.AI_TPM,
       tpd: i ? config.AI_FALLBACK_DAILY_TOKENS : config.AI_DAILY_TOKENS,
-      until: 0, backgroundUntil: 0, recent: [], background: [], probe: false, active: 0,
+      until: 0, balances: new Map(), recent: [], background: [], probe: false, active: 0,
       rpm: i ? config.AI_FALLBACK_RPM : config.AI_RPM,
       daily: i ? config.AI_FALLBACK_DAILY_LIMIT : config.AI_DAILY_LIMIT
     }))
@@ -128,7 +138,10 @@ export function createScheduler(config, usage, timeout, interactiveMs) {
     provider.active++
     const reserved = job.estimates[provider.name]
     const charge = { time: Date.now(), tokens: reserved, background: job.background }
-    if (provider.balance?.until > charge.time) provider.balance.left -= reserved
+    for (const [unit, balance] of provider.balances) {
+      if (balance.until > charge.time) balance.left -= unit === 'tokens' ? reserved : 1
+    }
+    const tokenBalance = provider.balances.get('tokens')
     provider.charges.push(charge)
     provider.tokens += reserved
     if (job.background) provider.lineTokens += reserved
@@ -138,6 +151,7 @@ export function createScheduler(config, usage, timeout, interactiveMs) {
     provider.recent.push(Date.now())
     if (job.background) {
       provider.lines++
+      if (task === 'summary') provider.summaries++
       provider.background.push(Date.now())
     }
     usage.calls++
@@ -163,6 +177,9 @@ export function createScheduler(config, usage, timeout, interactiveMs) {
     } catch (error) {
       reject(job, error instanceof Unavailable ? error.reason : 'network')
     } finally {
+      if (tokenBalance && tokenBalance === provider.balances.get('tokens')) {
+        tokenBalance.left += reserved - charge.tokens
+      }
       if (Math.floor(charge.time / 86400000) === provider.day) {
         provider.tokens += charge.tokens - reserved
         if (job.background) provider.lineTokens += charge.tokens - reserved
@@ -178,7 +195,7 @@ export function createScheduler(config, usage, timeout, interactiveMs) {
     const now = Date.now()
     let wake = Infinity
     // FIFO within a priority. Cooldowns never hold a transport slot.
-    queue.sort((a, b) => Number(a.background) - Number(b.background))
+    queue.sort((a, b) => a.priority - b.priority)
     for (let i = 0; i < queue.length;) {
       const job = queue[i]
       const gates = providers.map(p => availableAt(p, job, now))
@@ -187,7 +204,7 @@ export function createScheduler(config, usage, timeout, interactiveMs) {
       if (!closed && earliest > now && earliest !== job.reported) {
         job.reported = earliest
         console.warn('AI capacity wait', { task: job.task, providers: providers.map((p, n) => ({
-          provider: p.name, limit: gates[n].reason, estimatedTokens: job.estimates[p.name],
+          provider: p.name, limit: gates[n].reason, remaining: gates[n].remaining, reserved: gates[n].reserved, estimatedTokens: job.estimates[p.name],
           retrySeconds: Number.isFinite(times[n]) ? Math.max(0, Math.ceil((times[n] - now) / 1000)) : 'check configured limits'
         })) })
       }
@@ -215,12 +232,19 @@ export function createScheduler(config, usage, timeout, interactiveMs) {
   function schedule(task, send, parse, estimates) {
     const background = task === 'commentary' || task === 'summary'
     return new Promise((resolve, rejectPromise) => {
-      const job = { task, send, parse, estimates, background, attempts: 0, ready: 0, resolve, reject: rejectPromise,
+      const job = { priority: !background ? 0 : task === 'summary' ? 1 : 2, task, send, parse, estimates, background, attempts: 0, ready: 0, resolve, reject: rejectPromise,
         deadline: Date.now() + (background ? 90000 : interactiveMs) }
       if (closed || queue.length + active >= 64) return reject(job, closed ? 'shutdown' : 'queue_full')
       queue.push(job)
       pump()
     })
   }
-  return { schedule, close() { closed = true; pump() } }
+  // A lower bound only. Recheck the full estimate before dispatch.
+  function commentaryBlocked() {
+    const now = Date.now()
+    return providers.length > 0 && providers.every(p => availableAt(p, {
+      task: 'commentary', background: true, estimates: { [p.name]: 1 }
+    }, now).at >= now + 90000)
+  }
+  return { schedule, commentaryBlocked, close() { closed = true; pump() } }
 }

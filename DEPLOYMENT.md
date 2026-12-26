@@ -36,7 +36,7 @@ GitHub and Hugging Face restrictions were checked in their published documentati
 | AI_PROVIDER, OLLAMA_MODEL | ollama and qwen2.5:1.5b for the local candidate. No cloud key needed. |
 | GROQ_MODEL, GROQ_API_KEY | Only for limited AI_PROVIDER=groq testing. Keep the existing server secret. |
 | AI_RPM, AI_DAILY_LIMIT, AI_TPM, AI_DAILY_TOKENS | Set each to the lower of the account limit and the approved budget. Defaults are local safeguards only. |
-| COMMENTARY_BATCH_SIZE, COMMENTARY_MAX_WAIT_MS | 4 and 8500, or 5 and at least 10500 to reduce request count |
+| COMMENTARY_BATCH_SIZE, COMMENTARY_MAX_WAIT_MS | 5 and 11000 by default. Replace explicit 4 and 8500 overrides to use full five-ball batches |
 | AI_FALLBACK_PROVIDER, GEMINI_FALLBACK_VERIFIED | Empty and false pending independent verification |
 
 Local Codespaces development retains `npm run preview`, same-origin API paths and Vite WebSocket proxying. Use a separate development database once production is live. Keep credentials out of logs, build arguments and Git. Gitleaks scans full history with redaction on pushes and pull requests.
@@ -65,13 +65,13 @@ M6 requires one model-generated line from each ball. The engine does not manufac
 
 The application clamps configured Groq budgets to 10 RPM, 100 requests/day, 8,000 TPM and 200,000 tokens/day, retaining lower user settings. The scheduler protects 20% of minute and 10% of daily budgets for interactive traffic. Headers, cooldowns, retries and competing activity can reduce available capacity. The process-local counters reset on restart. Provider limits remain authoritative across processes and restarts. Never restart to obtain more quota.
 
-| Batch | Calls/min | Calls/day | Base calls in 38 days | Best possible lines/day with 90 background calls |
+| Batch | Calls/min | Calls/day | Base calls in 38 days | Maximum lines/day with 85 commentary calls |
 | --- | ---: | ---: | ---: | ---: |
-| 3 | 8 | 11,520 | 437,760 | 270 |
-| 4 | 6 | 8,640 | 328,320 | 360 |
-| 5 | 4.8 | 6,912 | 262,656 | 450 |
+| 3 | 8 | 11,520 | 437,760 | 255 |
+| 4 | 6 | 8,640 | 328,320 | 340 |
+| 5 | 4.8 | 6,912 | 262,656 | 425 |
 
-This assumes perfect batches and zero repairs. A five-ball batch needs COMMENTARY_MAX_WAIT_MS of at least 10500 at this cadence. Even then at most 17,100 of 1,313,280 lines (1.30%) fit the request allowance. At exactly three seconds per ball the minimum is still 5,760 five-ball calls/day. The Groq-only backlog will keep growing. Posting fails closed and Ask can be unavailable when interactive quotas run out.
+This assumes perfect batches and zero repairs. A five-ball batch needs COMMENTARY_MAX_WAIT_MS of at least 10500 at this cadence. Even then at most 16,150 of 1,313,280 lines (1.23%) fit the request allowance. At exactly three seconds per ball the minimum is still 5,760 five-ball calls/day. Five daily background calls are protected for innings summaries. Long quota blocks end as quota_exhausted and stale pending jobs expire without deleting the delivery. Posting fails closed and Ask can be unavailable when interactive quotas run out.
 
 Across 38 days the account provides at most 3,800 calls and 7.6 million tokens including chat and Ask. At the illustrative prior reservation of 1,793 tokens per four-ball request, demand would be 10,758 tokens/minute, 15,491,520/day and 588,677,760 over 38 days. Actual billed tokens depend on provider usage reports. Even unusually short answers cannot solve the daily request limit.
 

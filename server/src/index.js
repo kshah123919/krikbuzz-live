@@ -53,7 +53,7 @@ if (gateway) {
     await commentary.recover(match._id)
     background(recoverSummaries(match._id, ai, notify))
     simulator = createSimulator(async () => {
-      const event = await store.appendDelivery(match, undefined, ai.enabled, lease?.check)
+      const event = await store.appendDelivery(match, undefined, commentary.initialStatus(), lease?.check)
       hub.publish(event)
       bus?.send({ ...event, type: 'ball' })
       if (ended(event)) background(summarize(event, ai, notify))

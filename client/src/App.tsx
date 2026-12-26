@@ -15,6 +15,14 @@ function Chip({ outcome }: { outcome: string }) {
   return <span aria-label={outcome} className={'grid size-8 shrink-0 place-items-center rounded-full font-bold text-sm ' + color}>{labels[outcome] ?? outcome}</span>
 }
 
+function commentaryLabel(ball: Ball) {
+  if (ball.commentary) return 'AI · ' + ball.commentary
+  if (ball.commentaryStatus === 'quota_exhausted') return 'No AI commentary · quota limit'
+  if (ball.commentaryStatus === 'pending') return 'Commentary pending'
+  if (ball.commentaryStatus === 'running') return 'Commentary queued or generating'
+  return 'AI commentary unavailable'
+}
+
 function Feed({ balls }: { balls: Ball[] }) {
   return <Card className="gap-0 p-5" id="deliveries">
     <h2>Ball by ball</h2>
@@ -25,8 +33,7 @@ function Feed({ balls }: { balls: Ball[] }) {
         <div className="grow">
           <p className="text-xs text-slate-600">Match {b.cycle} · Inn {b.innings} · {b.overs} ov</p>
           {b.bowler} to {b.striker}
-          <p className="mt-1 text-sm text-teal-800">{b.commentary ? 'AI · ' + b.commentary :
-            ['pending', 'running'].includes(b.commentaryStatus ?? '') ? 'Generating commentary…' : 'AI commentary unavailable'}</p>
+          <p className="mt-1 text-sm text-teal-800">{commentaryLabel(b)}</p>
         </div>
         <strong>{b.total}/{b.wickets}</strong>
       </li>)}
