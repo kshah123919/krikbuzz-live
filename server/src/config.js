@@ -79,3 +79,15 @@ export function readConfig(env) {
   }
   return config
 }
+
+// A Codespace can be opened via the private HTTPS URL or a local port
+// forward. Never derive trust from Host or X-Forwarded-* request headers.
+export function socketOrigins(config, env = process.env) {
+  const origins = [config.CLIENT_ORIGIN]
+  if (config.NODE_ENV === 'development' && env.CODESPACES === 'true' &&
+      env.CODESPACE_NAME && env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN &&
+      config.CLIENT_ORIGIN === 'https://' + env.CODESPACE_NAME + '-5173.' + env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN) {
+    origins.push('http://localhost:5173', 'http://127.0.0.1:5173', 'http://[::1]:5173')
+  }
+  return origins
+}

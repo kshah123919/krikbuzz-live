@@ -11,7 +11,7 @@ import * as store from './store.js'
 import { createSimulator } from './simulator.js'
 import mongoose from 'mongoose'
 import { createApp } from './app.js'
-import { readConfig } from './config.js'
+import { readConfig, socketOrigins } from './config.js'
 
 const config = readConfig(process.env)
 const vapid = pushOptions(config)
@@ -81,7 +81,7 @@ const server = app.listen(config.PORT, error => {
   console.log('API listening on port', config.PORT)
 })
 if (simulator || gateway) {
-  hub = attachHub(server, store, config.CLIENT_ORIGIN, 30000, () => !gateway || bus?.available())
+  hub = attachHub(server, store, socketOrigins(config), 30000, () => !gateway || bus?.available())
   if (config.REDIS_URL) bus = connectBus(config.REDIS_URL, gateway, hub)
 }
 if (lease) server.prependListener('request', lease.check)

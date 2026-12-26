@@ -142,7 +142,7 @@ async function start() {
   await ready('http://127.0.0.1:5173/', async res => (await res.text()).includes('Krikbuzz Live'))
   await ready('http://127.0.0.1:5173/api/matches', hasDemo)
   if (stopping) return
-  console.log('Checking WebSocket with browser origin', config.CLIENT_ORIGIN)
+  console.log('Checking internal WebSocket with configured origin', config.CLIENT_ORIGIN)
   await checkStream(config.CLIENT_ORIGIN)
   if (!stopping) console.log('\nKrikbuzz Live → ' + config.CLIENT_ORIGIN + '/\nCtrl+C stops both servers. MongoDB stays running.')
 }

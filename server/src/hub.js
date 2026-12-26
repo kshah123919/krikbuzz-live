@@ -1,6 +1,7 @@
 import { WebSocket, WebSocketServer } from 'ws'
 
 export function attachHub(server, store, origin, heartbeatMs = 30000, available = () => true) {
+  const allowed = new Set([origin].flat())
   const hub = new WebSocketServer({ noServer: true, maxPayload: 1024 })
   const clients = new Map()
 
@@ -58,8 +59,11 @@ export function attachHub(server, store, origin, heartbeatMs = 30000, available 
   function upgrade(req, socket, head) {
     if (!available()) return socket.end('HTTP/1.1 503 Unavailable\r\nConnection: close\r\n\r\n')
     const reject = () => socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n')
-    if (req.headers.origin !== undefined && req.headers.origin !== origin) {
-      console.warn('WebSocket origin mismatch. Expected', origin)
+    if (req.headers.origin !== undefined && !allowed.has(req.headers.origin)) {
+      const url = URL.parse(req.headers.origin)
+      const received = url && ['http:', 'https:'].includes(url.protocol) && url.origin.length <= 255
+        ? url.origin : '[invalid or opaque]'
+      console.warn('WebSocket origin mismatch', { expected: [...allowed], received })
       return reject()
     }
     if (!req.url.startsWith('/ws?')) return reject()
