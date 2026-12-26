@@ -217,3 +217,40 @@ Local latency measures loopback delivery. It excludes mobile networks, a public 
 ## Zero-cost deployment preparation
 
 See the [manual deployment and capacity guide](DEPLOYMENT.md) for Vercel, the native WebSocket backend, Atlas sizing, provider budgets and release checks. Production requires an explicit HTTPS CLIENT_ORIGIN. Local preview is unchanged.
+
+## Competition bonuses
+
+### Voice Ask the Match
+
+Open **Dashboard → Fan zone → Ask the match** in an HTTPS browser or on localhost. Select **Use microphone**, allow access, speak an English question and review or edit the transcript. Select **Ask the match** to submit it. Dictation alone does not spend an AI request. **Read answer aloud** and **Stop playback** use browser speech synthesis when available.
+
+Recognition depends on browser support, microphone permission, language and connectivity. Some browsers send audio to their own speech service. Krikbuzz receives only the text you submit. Typing and suggested questions remain available after denial or errors. Existing grounded answers and Groq limits still apply.
+
+### Offline scorecard
+
+Open /dashboard online at least once and wait for a score. Use the browser's install or Add to Home Screen option if supported. The installed app opens the public dashboard. Disconnect and reload /dashboard to see the timestamped last known score, batting and bowling. The offline view is read-only. Return online to reconnect and catch up. If storage is disabled, evicted or cleared, a previous score may be unavailable.
+
+The production build generates sw.js and fingerprinted shell assets. Vercel uses the existing build command. Development mode deliberately avoids installing a worker. To try the production client locally, leave VITE_API_ORIGIN unset, run the API on port 3000 with local MongoDB, then run these commands from the repository root with port 5173 free.
+
+```sh
+npm run build
+npm exec -w client -- vite preview --port 5173 --strictPort
+```
+
+### Optional wicket Web Push
+
+Only signed-in viewers on supported browsers can enable alerts. This needs the production service worker, notification permission, a supported browser push gateway and three server-only settings. Without configuration the alert control stays hidden. On iOS use an installed Home Screen web app where supported.
+
+1. Generate one stable VAPID pair on a trusted machine using the installed web-push CLI. Run `npx --no-install web-push generate-vapid-keys` in a **private** terminal. Its output contains a secret. Never put it in chat, screenshots, build logs or Git.
+2. Store VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT (a real mailto: contact URI) in the backend secret settings. Do not set a VITE_ variable for these. Keep keys stable across restarts. No paid notification provider is needed.
+3. On the production dashboard select **Enable wicket alerts** and allow notifications. Background the tab and wait for a newly committed wicket. Reconnect and confirm that replay does not repeat the alert. Select **Disable wicket alerts** to opt out. Alerts belong to the browser installation and can continue after logout. Disable them before leaving a shared device or revoke site permission.
+
+Push is best effort. Browser/OS settings, delivery expiry and Render Free sleeping can prevent notifications. Only new simulator events generate alerts. Offline history and replay never send them.
+
+### Bonus verification
+
+Run the existing MongoDB-backed tests, production build and browser checks. For the additional Chromium checks use `node scripts/browser-check.cjs --bonus` after building with VITE_API_ORIGIN unset. This uses the same optional Playwright setup as the standard browser check and expects free ports 3000 and 5173. Set SCREENSHOTS to a directory for captures.
+
+Browser tests use real service worker registration, offline reload, API and WebSocket recovery. Recognition, speech playback, provider responses, browser push subscriptions and incoming push events are simulated. Server tests generate signed encrypted Web Push requests and validate MongoDB subscription handling without contacting a gateway. Validate microphone accuracy, audible playback, device installation and remote push delivery separately on a supported phone.
+
+[Voice and playback screenshot](docs/bonus/voice.png) · [Offline scorecard screenshot](docs/bonus/offline.png)

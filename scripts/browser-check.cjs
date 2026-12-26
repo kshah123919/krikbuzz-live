@@ -148,7 +148,11 @@ async function run(browser) {
 ;(async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
   try {
-    await run(browser)
+    if (process.argv.includes('--bonus')) {
+      await backend()
+      await ready(launch('node_modules/vite/bin/vite.js', 'preview', 'client', '--port', '5173', '--strictPort'), root)
+      await require('./bonus-check.cjs')(browser, root)
+    } else await run(browser)
   } finally {
     await browser.close()
     await Promise.all(children.map(stop))
