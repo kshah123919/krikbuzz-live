@@ -3,13 +3,19 @@ import { Ball, selectedBalls } from './store.js'
 import { commentaryFormat, repairFormat } from './commentary-format.js'
 
 async function describe(ai, balls, compact) {
-  const deliveries = balls.map(choices)
+  // The choices already contain the verified players, score and result.
+  // Avoid billing for a second copy of the scorecard context.
+  const deliveries = balls.map(ball => {
+    const { starts, finishes } = choices(ball)
+    return { context: { seq: ball.seq }, starts, finishes }
+  })
   if (compact) {
     const { schema, validate } = repairFormat(deliveries)
     return ai.run(
       'Return one JSON property per delivery. Key ball_ followed by context.seq. Choose the most relevant ' +
-      'pair of opening and ending IDs for that delivery, joined by an underscore, for example start0_end1.',
-      { deliveries }, schema, 'commentary', validate)
+      'pair of starts and finishes IDs from that delivery. Example shape {"ball_123":"start0_end1"}. ' +
+      'Use only the supplied sequences and IDs. No lines array or extra keys.',
+      { deliveries }, schema, 'commentary', validate, true)
   }
   const { schema, validate } = commentaryFormat(deliveries)
   return ai.run(
