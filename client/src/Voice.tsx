@@ -105,7 +105,7 @@ export function Playback({ answer }: { answer: string }) {
       const voice = new SpeechSynthesisUtterance(answer)
       utterance.current = voice
       voice.lang = 'en-IN'
-      voice.onend = voice.onerror = event => {
+      voice.onend = voice.onerror = (event: Event) => {
         if (utterance.current !== voice) return
         utterance.current = null
         setFailed(event.type === 'error')
