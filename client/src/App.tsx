@@ -1,3 +1,4 @@
+import { WicketAlerts } from './WicketAlerts'
 import { Community } from './Community'
 import { useState } from 'react'
 import { Predictions } from './Predictions'
@@ -59,6 +60,7 @@ function Dashboard() {
       {error || 'Showing last known score.'} <button className="cursor-pointer underline" onClick={reload}>Retry now</button>
     </p>}
     {match && score ? <>
+      {user && !offline && <WicketAlerts />}
       <Card className="score-hero gap-3 border-0 p-5 text-white sm:p-8">
         <p className="text-xs font-semibold uppercase tracking-widest text-lime-200">T20 · Match {match.cycle} · Innings {match.innings.length}</p>
         <h2 className="text-xl sm:text-2xl">{score.team} <span className="font-normal text-emerald-100">vs {match.teams.find(t => t.name !== score.team)?.name}</span></h2>

@@ -1,3 +1,4 @@
+import { registerWickets } from './wickets.js'
 import { pipeline } from 'node:stream/promises'
 import { registerCommunity } from './community.js'
 import { createAI } from './ai.js'
@@ -19,6 +20,7 @@ export function createApp(config, store, simulator, ai = createAI(config), notif
     if (!store) return res.status(503).json({ error: 'Database unavailable' })
     next()
   })
+  registerWickets(app, config, store)
   registerPredictions(app, config.JWT_SECRET)
   registerCommunity(app, config.JWT_SECRET, ai, notify)
   app.get('/api/matches', async (_req, res) => {

@@ -1,3 +1,4 @@
+import { Device, notifyWicket, pushOptions } from './wickets.js'
 import { createAI } from './ai.js'
 import { Chat } from './community.js'
 import { commentaryQueue } from './commentary.js'
@@ -11,6 +12,7 @@ import { createApp } from './app.js'
 import { readConfig } from './config.js'
 
 const config = readConfig(process.env)
+const vapid = pushOptions(config)
 let simulator, hub, settlement
 const ai = createAI(config)
 const notify = event => hub?.notify(event)
@@ -27,11 +29,15 @@ if (config.MONGODB_URI) {
   try {
     await mongoose.connect(config.MONGODB_URI, { serverSelectionTimeoutMS: 5000 })
     await Promise.all([User.init(), Prediction.init(), Chat.init()])
+    if (vapid) await Device.init()
     const match = await store.ensureDemo()
     await commentary.recover(match._id)
     simulator = createSimulator(async () => {
       const event = await store.appendDelivery(match, undefined, ai.enabled)
       hub.publish(event)
+      if (event.wicket && vapid) {
+        notifyWicket(event, vapid).catch(() => console.warn('Wicket push storage unavailable'))
+      }
       commentary.enqueue(event)
       scheduleSettlement()
       return event

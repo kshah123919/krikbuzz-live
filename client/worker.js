@@ -23,3 +23,21 @@ self.addEventListener('fetch', event => {
   const cached = async () => (await caches.open(version)).match(route ? '/' : url.pathname)
   event.respondWith(route ? fetch(request).catch(cached) : cached().then(hit => hit || fetch(request)))
 })
+
+self.addEventListener('push', event => {
+  const data = event.data?.json()
+  if (!Number.isSafeInteger(data?.seq) || typeof data.body !== 'string') return
+  event.waitUntil(self.registration.showNotification('Wicket! · Krikbuzz Live', {
+    body: data.body, icon: '/icon-192.png', tag: 'demo-wicket-' + data.seq, renotify: false
+  }))
+})
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close()
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    const dashboard = windows.find(client => new URL(client.url).pathname === '/dashboard')
+    if (dashboard) return dashboard.focus()
+    return self.clients.openWindow('/dashboard')
+  })())
+})
