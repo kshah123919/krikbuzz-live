@@ -71,6 +71,7 @@ async function benchmark(t, loaded) {
     fan.socket = socket
     socket.on('message', data => {
       const ball = JSON.parse(data)
+      if (ball.type === 'summary') return
       if (ball.type === 'chat') return fan.chats.push(ball.message.id)
       if (ball.type === 'commentary') return fan.lines.push(ball)
       fan.events.push({ ...ball, latency: Date.now() - Date.parse(ball.createdAt) })

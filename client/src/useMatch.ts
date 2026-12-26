@@ -218,7 +218,7 @@ export function useMatch(id: string) {
             if (matchId !== id) return
             if (type === 'chat') return addMessage(ball.message)
             if (type === 'commentary') return applyUpdate(ball)
-            if (type === 'leaderboard') return setRevision(n => n + 1)
+            if (type === 'leaderboard' || type === 'summary') return setRevision(n => n + 1)
             if (type !== 'ball') return
             const action = sequence(cursor, ball.seq)
             if (action === 'duplicate') return
