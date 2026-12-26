@@ -17,6 +17,7 @@ export function WicketAlerts() {
       const response = await apiFetch(path, { headers: fanHeaders(), signal: controller.signal, cache: 'no-store' })
       if (!response.ok) return
       const { publicKey } = await response.json()
+      if (!publicKey) return
       const registration = await navigator.serviceWorker.ready
       const subscription = await registration.pushManager.getSubscription()
       if (controller.signal.aborted) return

@@ -21,7 +21,7 @@ export function voiceError(code: string) {
   return 'Voice input failed. Try again or type your question.'
 }
 
-export function Dictate({ onText, disabled }: { onText: (text: string) => void; disabled: boolean }) {
+export function Dictate({ onText, disabled, value }: { value?: string; onText: (text: string) => void; disabled: boolean }) {
   const browser = globalThis.window as SpeechWindow | undefined
   const Recognizer = browser?.SpeechRecognition ?? browser?.webkitSpeechRecognition
   const current = useRef<Recognition | null>(null)
@@ -33,8 +33,20 @@ export function Dictate({ onText, disabled }: { onText: (text: string) => void; 
     mic?.abort()
   }, [])
 
+  // Editing or submitting while the recognizer is active wins over a late result.
+  useEffect(() => {
+    const mic = current.current
+    if (mic) {
+      current.current = null
+      mic.abort()
+      setListening(false)
+    }
+    if (disabled) setNotice('')
+  }, [disabled, value])
+
   if (!Recognizer) return <p className="text-xs text-slate-600">Voice input unavailable in this browser. Type a question instead.</p>
   function toggle() {
+    if (!Recognizer) return
     if (current.current) {
       const mic = current.current
       current.current = null
@@ -44,7 +56,7 @@ export function Dictate({ onText, disabled }: { onText: (text: string) => void; 
       return
     }
     try {
-      const mic = new Recognizer!()
+      const mic = new Recognizer()
       current.current = mic
       mic.lang = 'en-IN'
       function finish(message: string) {

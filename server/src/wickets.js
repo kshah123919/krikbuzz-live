@@ -33,7 +33,7 @@ export function pushOptions(config) {
 
 export function registerWickets(app, config, store) {
   const options = pushOptions(config)
-  if (!options || !config.JWT_SECRET || !store) return
+  if (!config.JWT_SECRET || !store) return
   const path = '/api/matches/demo/wickets'
   app.use(path, authenticate(config.JWT_SECRET), rateLimit({
     windowMs: 60000, limit: 10, keyGenerator: req => req.user.id, legacyHeaders: false
@@ -41,7 +41,8 @@ export function registerWickets(app, config, store) {
     res.set('Cache-Control', 'no-store')
     next()
   })
-  app.get(path, (_req, res) => res.json({ publicKey: options.publicKey }))
+  app.get(path, (_req, res) => res.json({ publicKey: options?.publicKey ?? null }))
+  if (!options) return
   app.post(path, async (req, res) => {
     const input = subscription.safeParse(req.body)
     if (!input.success) return res.status(400).json({ error: 'Invalid push subscription' })

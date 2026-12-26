@@ -17,7 +17,7 @@ export function saveScore(match: Match, updated: number) {
 export function savedScore(id: string): { match: Match; updated: number } | undefined {
   try {
     const { match, updated } = JSON.parse(localStorage.getItem(scoreKey(id)) ?? 'null') ?? {}
-    if (match?.id === id && Number.isSafeInteger(match.seq) && Number.isFinite(new Date(updated).getTime())
+    if (match?.id === id && Number.isSafeInteger(match.seq) && Number.isSafeInteger(updated) && Number.isFinite(new Date(updated).getTime())
       && Array.isArray(match.teams) && match.teams.every((t: {name:string}) => typeof t?.name === 'string')
       && Array.isArray(match.innings) && match.innings.length
       && match.innings.every((s: Match['innings'][number]) => Number.isFinite(s?.runRate)

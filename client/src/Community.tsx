@@ -12,6 +12,7 @@ const button = 'rounded-lg bg-primary px-4 py-2 font-semibold text-white disable
 
 function Composer({ path, onMessage }: { path: string; onMessage?: (message: Message) => void }) {
   const [text, setText] = useState('')
+  const Field = onMessage ? 'input' : 'textarea'
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [answer, setAnswer] = useState('')
@@ -42,11 +43,11 @@ function Composer({ path, onMessage }: { path: string; onMessage?: (message: Mes
         onClick={() => { setText(q); setError(''); setAnswer('') }}>{q}</button>)}
     </div>}
     <label className="grid gap-1 font-medium">{onMessage ? 'Your message' : 'Your question'}
-      <input className={field} maxLength={300} disabled={loading} value={text}
+      <Field className={field} maxLength={300} disabled={loading} value={text}
         onChange={e => { setText(e.target.value); setAnswer(''); setError('') }}
         placeholder={onMessage ? 'Cheer on your team…' : 'Ask about this match…'} />
     </label>
-    {!onMessage && <Dictate key={text + String(loading)} disabled={loading}
+    {!onMessage && <Dictate value={text} disabled={loading}
       onText={transcript => { setText(transcript); setAnswer(''); setError('') }} />}
     <button disabled={loading || !text.trim()} className={button}>
       {onMessage ? loading ? 'Checking message…' : 'Send message' : loading ? 'Checking match data…' : 'Ask the match'}

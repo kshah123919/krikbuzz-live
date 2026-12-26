@@ -228,7 +228,7 @@ export function useMatch(id: string) {
             polling = false
             attempts = 0
             const time = Date.parse(ball.createdAt)
-            const fresh = Number.isFinite(time) && Date.now() - time < 12000
+            const fresh = Number.isFinite(time) && Math.abs(Date.now() - time) < 2500
             setStatus(fresh ? 'Live' : 'Catching up')
             accept({ ...received.current!, ...state, seq: ball.seq }, Number.isFinite(time) ? time : Date.now())
             setBalls(old => [{ ...ball, ...updates.get(ball.seq) }, ...old].slice(0, 24))
