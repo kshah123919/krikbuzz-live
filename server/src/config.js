@@ -21,6 +21,9 @@ const schema = z.object({
   AI_DAILY_LIMIT: z.coerce.number().int().positive().default(40000),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   JWT_SECRET: z.string().trim().min(32).optional(),
+  VAPID_PUBLIC_KEY: z.string().regex(/^[A-Za-z0-9_-]{87}$/).optional(),
+  VAPID_PRIVATE_KEY: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
+  VAPID_SUBJECT: z.string().regex(/^mailto:[^@\s]+@[^@\s]+$/).optional(),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   TRUST_PROXY_HOPS: z.enum(['0', '1']).default('0'),
   CLIENT_ORIGIN: z.url({ protocol: /^https?$/ })

@@ -1,5 +1,6 @@
 import { apiFetch, streamUrl } from './transport'
-import { useEffect, useState } from 'react'
+import { saveScore, savedScore } from './scoreCache'
+import { useEffect, useRef, useState } from 'react'
 
 type Batter = { name: string; runs: number; balls: number; fours: number; sixes: number; out: boolean }
 type Bowler = { name: string; legalBalls: number; runs: number; wickets: number }
@@ -8,7 +9,7 @@ type Innings = {
   striker: string | null; nonStriker: string; bowler: string; batting: Batter[]; bowling: Bowler[]
 }
 type State = { cycle: number; target: number | null; result: string | null; innings: Innings[] }
-type Match = State & { id: string; seq: number; teams: { name: string }[] }
+export type Match = State & { id: string; seq: number; teams: { name: string }[] }
 export type Message = { id: string; name: string; createdAt: string; text: string }
 export function mergeMessages(old: Message[], incoming: Message[]) {
   return [...new Map([...old, ...incoming].map(m => [m.id, m])).values()]
@@ -35,21 +36,47 @@ export function useMatch(id: string) {
   const [chatState, setChatState] = useState('Loading messages…')
   function addMessage(message: Message) { setMessages(old => mergeMessages(old, [message])) }
   const [revision, setRevision] = useState(0)
-  const [match, setMatch] = useState<Match>()
+  const [online, setOnline] = useState(() => globalThis.navigator?.onLine !== false)
+  const [cached] = useState(() => savedScore(id))
+  const [match, setMatch] = useState<Match | undefined>(cached?.match)
+  const [updated, setUpdated] = useState(cached?.updated)
+  const received = useRef<Match | undefined>(online ? undefined : cached?.match)
+  useEffect(() => {
+    const change = () => setOnline(navigator.onLine)
+    window.addEventListener('offline', change)
+    window.addEventListener('online', change)
+    return () => {
+      window.removeEventListener('offline', change)
+      window.removeEventListener('online', change)
+    }
+  }, [])
   const [balls, setBalls] = useState<Ball[]>([])
   const [status, setStatus] = useState('Connecting')
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
 
   useEffect(() => {
+    if (!online) {
+      setStatus('Offline')
+      setError('')
+      return
+    }
     const abort = new AbortController()
+    function accept(snapshot: Match, time = Date.now()) {
+      received.current = snapshot
+      setMatch(snapshot)
+      setUpdated(time)
+      saveScore(snapshot, time)
+    }
     let socket: WebSocket | undefined
     let timer: number
     let watchdog: number
     let polling = false
-    let cursor = 0
+    // Resume an offline scorecard or the last sequence applied in this tab.
+    const resume = received.current?.id === id ? received.current : undefined
+    let cursor = resume?.seq ?? 0
     let attempts = 0
-    let initialized = false
+    let initialized = !!resume
     const updates = new Map<number, Update>()
     function applyUpdate(update: Update) {
       updates.set(update.seq, update)
@@ -99,9 +126,8 @@ export function useMatch(id: string) {
       } catch { /* Next reconnect restores missed commentary. */ }
     }
     setMessages([])
-    setMatch(undefined)
-    setBalls([])
-    setStatus('Connecting')
+    if (!resume) setBalls([])
+    setStatus(resume || cached ? 'Reconnecting' : 'Connecting')
     setError('')
 
     function reconnect() {
@@ -137,7 +163,7 @@ export function useMatch(id: string) {
           throw new Error('Incomplete history')
         }
         cursor = snapshot.seq
-        setMatch(snapshot)
+        accept(snapshot)
         setBalls(old => [...missed.reverse(), ...old].slice(0, 24))
         setRevision(n => n + 1)
         syncExtras()
@@ -163,7 +189,7 @@ export function useMatch(id: string) {
           cursor = snapshot.seq
           const recent = await json('/api/matches/' + id + '/balls?since=' + Math.max(0, cursor - 24))
           if (abort.signal.aborted) return
-          setMatch(snapshot)
+          accept(snapshot)
           setBalls(recent.balls.filter((b: Ball) => b.seq <= cursor).reverse())
           initialized = true
           setError('')
@@ -201,8 +227,10 @@ export function useMatch(id: string) {
             watchDelivery()
             polling = false
             attempts = 0
-            setStatus('Live')
-            setMatch(old => ({ ...old!, ...state, seq: ball.seq }))
+            const time = Date.parse(ball.createdAt)
+            const fresh = Number.isFinite(time) && Math.abs(Date.now() - time) < 2500
+            setStatus(fresh ? 'Live' : 'Catching up')
+            accept({ ...received.current!, ...state, seq: ball.seq }, Number.isFinite(time) ? time : Date.now())
             setBalls(old => [{ ...ball, ...updates.get(ball.seq) }, ...old].slice(0, 24))
           } catch {
             ws.close()
@@ -224,7 +252,7 @@ export function useMatch(id: string) {
       clearInterval(fallback)
       socket?.close()
     }
-  }, [id, retry])
+  }, [id, retry, online, cached])
 
-  return { messages, chatState, addMessage, match, balls, status, error, revision, reload: () => setRetry(n => n + 1) }
+  return { messages, chatState, addMessage, match, balls, updated, status: online ? status : 'Offline', error, revision, reload: () => setRetry(n => n + 1) }
 }

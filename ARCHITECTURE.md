@@ -136,3 +136,23 @@ The current single process owns the simulator, socket registry and provider budg
 2. Distribute sockets across gateways behind a WebSocket-aware load balancer. Each gateway subscribes once per active match, serializes once and keeps bounded per-client queues. Preserve register-before-replay and cursor deduplication. Cache shared history pages to absorb reconnect bursts.
 3. Cache public score snapshots and paginate rankings. Keep private prediction reads separate. Share authentication throttles, moderation limits and provider budgets across replicas. Move generation to workers with expiring claims, idempotent writes and one cached result per ball.
 4. Load-test gradual joins and mass reconnects. Monitor p95 and p99 commit-to-client latency, memory per socket, replay backlog, queue age, failed moderation and token spend. These are proposed changes. The automated benchmark exercises 50 local clients.
+
+## Competition bonus walkthrough
+
+### Speech without a second answer path
+
+Voice.tsx feature-detects SpeechRecognition and webkitSpeechRecognition. A user gesture starts a single en-IN utterance. Cancellation, unmounting or editing clears the active recognizer so a late result cannot overwrite a newer question. The transcript is editable and goes through the existing 300-character Ask form, rate limits, intent checks and scorecard grounding. Speech synthesis is independent and reads only the returned answer. Neither recording nor playback is stored in the offline cache.
+
+### Public-only offline state
+
+The production build fingerprints the worker and Vite assets. Each worker installs one version of the static shell using requests without credentials. Navigation tries the network first, then the cached public shell for known app paths. The fetch handler excludes other origins, authenticated requests, non-GET operations and API paths. Activation removes only older Krikbuzz shell caches.
+
+scoreCache.ts stores one allowlisted public scorecard per backend and match, with its sequence and update time. It does not save sessions, chat, predictions, questions, answers or private network responses. The existing sessionStorage token is separate. The offline view hides connected controls, names its last update and never labels a restored snapshot Live. A normal online visit bootstraps through REST. An interrupted tab or offline reload resumes at its last applied sequence. Ordered frames reconstruct state, duplicates are ignored and gaps reconnect. Old deliveries show Catching up until a fresh frame arrives. The freshness check compares server creation time with the device clock, so a badly skewed clock can delay the Live label. A very long absence may require substantial replay.
+
+### Wicket delivery
+
+The only added runtime package is web-push for standard VAPID signatures and payload encryption. Express exposes authenticated GET, POST and DELETE at /api/matches/demo/wickets. GET returns the public key or null. POST takes a PushSubscription with endpoint and p256dh/auth keys. DELETE uses the endpoint and matching auth secret. The API rate-limits by account and accepts only HTTPS endpoints on fcm.googleapis.com, updates.push.services.mozilla.com or web.push.apple.com. Other gateways require a separate allowlist review. Treat stored endpoints and keys as private capabilities.
+
+A separate MongoDB collection uniquely indexes the endpoint. Subscription starts at the current majority-committed watermark. After a successful delivery insert and immediate socket publication, only a wicket schedules asynchronous push work. Each device must atomically advance lastSeq before sending. Duplicate work and old sequences cannot claim it again. The gateway topic and notification tag include the sequence. A notification click focuses or opens /dashboard. No replay consumer sends push.
+
+The trade-off is at-most-once **attempts**. A crash after claiming, overlapping fan-outs, a timeout, a sleeping host or gateway rejection can lose a notification. Payloads expire after 60 seconds. Gone subscriptions (404/410) are removed. The match journal, sequence allocation, predictions and AI scheduler remain independent of push delivery. Monitor device collection size and fan-out time before widening access.
