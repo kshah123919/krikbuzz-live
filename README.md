@@ -254,3 +254,27 @@ Run the existing MongoDB-backed tests, production build and browser checks. For 
 Browser tests use real service worker registration, offline reload, API and WebSocket recovery. Recognition, speech playback, provider responses, browser push subscriptions and incoming push events are simulated. Server tests generate signed encrypted Web Push requests and validate MongoDB subscription handling without contacting a gateway. Validate microphone accuracy, audible playback, device installation and remote push delivery separately on a supported phone.
 
 [Voice and playback screenshot](docs/bonus/voice.png) · [Offline scorecard screenshot](docs/bonus/offline.png)
+
+## G1 · Two local WebSocket instances
+
+The normal `npm run preview` and one-server deployment need no Redis variables. To try the optional mode, install with `npm ci`, use a dedicated local MongoDB and stop any standalone simulator using that database. Run the following from the root with Node 24. Keep the existing client origin and JWT configuration in your ignored local environment. The example overrides the database to avoid touching Atlas.
+
+```sh
+docker compose -f compose.redis.yaml up -d
+# Terminal A
+MONGODB_URI=mongodb://127.0.0.1:27017/krik_two REDIS_URL=redis://127.0.0.1:6379 INSTANCE_ROLE=writer PORT=3000 npm start
+# Terminal B
+MONGODB_URI=mongodb://127.0.0.1:27017/krik_two REDIS_URL=redis://127.0.0.1:6379 INSTANCE_ROLE=gateway WRITER_ORIGIN=http://127.0.0.1:3000 PORT=3001 npm start
+```
+
+After the first heartbeat both ports serve `/ws?matchId=demo&since=0`. The gateway forwards API requests to the writer. Stop both processes before running `docker compose -f compose.redis.yaml down`. Redis carries transient public events only.
+
+Run the integration suite against disposable local services with
+`TEST_MONGODB_URI=mongodb://127.0.0.1:27017 TEST_REDIS_URL=redis://127.0.0.1:6379 npm test`.
+The cluster test uses a random database, starts real backend processes on ephemeral ports, rejects a duplicate writer, tests 25 sockets per process, and interrupts its own named Redis connections to exercise recovery. The latency measurement includes persistence and JSON parsing on one host. The AI transport is a fixture. Without both test URLs the cluster test skips.
+
+## G2 · Innings highlights
+
+The online dashboard shows up to two recent recaps with their match cycle and innings. On completion the model selects exactly three verified highlights covering batting, bowling and match context. A public `GET /api/matches/demo/summaries` returns `{ summaries: [...] }` newest first. Each entry includes matchId, cycle, innings, terminal seq, status and highlights. Only `ready` has three lines. The other states are `pending`, `quota_exhausted` and `unavailable`. The WebSocket `summary` message signals a refresh. Reopening a page never starts AI work.
+
+Use the existing AI configuration on the writer. Summaries share background capacity with commentary. The free Groq allowance cannot cover continuous commentary and every innings. Missing credentials, rejected answers or interrupted jobs leave no invented recap.
