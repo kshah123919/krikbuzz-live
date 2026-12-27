@@ -7,7 +7,7 @@ import mongoose from 'mongoose'
 import WebSocket from 'ws'
 import * as store from '../src/store.js'
 import { readConfig } from '../src/config.js'
-import { createAI, gemmaModel } from '../src/ai.js'
+import { createAI } from '../src/ai.js'
 import { deliver, initialState, teams } from '../src/cricket.js'
 import { Summary, ended, summarize } from '../src/summaries.js'
 import { commentaryQueue, describe } from '../src/commentary.js'
@@ -17,13 +17,16 @@ import { createSimulator } from '../src/simulator.js'
 const config = readConfig({ ...process.env, NODE_ENV: 'test' })
 const verifyGemma = process.argv.includes('--gemma')
 const attempts = []
-const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + gemmaModel
+const base = 'https://generativelanguage.googleapis.com/v1beta/models/'
+const endpoint = base + config.GEMMA_MODEL
 async function measure(url, options) {
-  if (url !== endpoint + ':generateContent') throw new Error('Unexpected verification provider')
-  const sample = { time: Date.now() }
+  const model = [config.GEMMA_MODEL, config.GEMMA_FALLBACK_MODEL].find(id => id && url === base + id + ':generateContent')
+  if (!model) throw new Error('Unexpected verification provider')
+  const sample = { time: Date.now(), model }
   attempts.push(sample)
   const response = await fetch(url, options)
   const data = await response.clone().json().catch(() => null)
+  sample.status = response.status
   sample.tokens = data?.usageMetadata?.totalTokenCount
   return response
 }
@@ -48,7 +51,7 @@ if (verifyGemma) {
       return { ...next.ball, state, seq: i + 1 }
     })
     if ((await describe(ai, probe, false)).size !== 5) throw new Error('Incomplete structured output')
-    console.log('PASS five grounded selections', gemmaModel, config.GEMMA_OUTPUT_MODE)
+    console.log('PASS five grounded selections', config.GEMMA_MODEL, config.GEMMA_OUTPUT_MODE)
     attempts.length = 0
   } catch (error) {
     console.error('Gemma preflight failed. No sustained run.', error.cause?.code ?? error.reason ?? error.name)
@@ -60,7 +63,11 @@ function throughput() {
   const complete = attempts.length > 0 && attempts.every(a => Number.isSafeInteger(a.tokens) && a.tokens > 0)
   const tokens = rows => rows.reduce((sum, a) => sum + a.tokens, 0)
   return {
-    calls: attempts.length, peakRPM: Math.max(0, ...windows.map(rows => rows.length)),
+    calls: attempts.length, unavailable503: attempts.filter(a => a.status === 503).length,
+    alternateCalls: attempts.filter(a => a.model !== config.GEMMA_MODEL).length,
+    reportedTokens: tokens(attempts.filter(a => Number.isSafeInteger(a.tokens))),
+    unreportedAttempts: attempts.filter(a => !Number.isSafeInteger(a.tokens)).length,
+    peakRPM: Math.max(0, ...windows.map(rows => rows.length)),
     peakTPM: complete ? Math.max(...windows.map(tokens)) : null,
     tokens: complete ? tokens(attempts) : null,
     projectedRPD: attempts.length * 288

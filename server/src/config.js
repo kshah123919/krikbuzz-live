@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+export const gemmaModels = ['gemma-4-26b-a4b-it', 'gemma-4-31b-it']
 const schema = z.object({
   REDIS_URL: z.url({ protocol: /^rediss?$/ }).optional(),
   INSTANCE_ROLE: z.enum(['writer', 'gateway']).default('writer'),
@@ -8,6 +9,8 @@ const schema = z.object({
     return url.origin === value && (url.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(url.hostname))
   }).optional(),
   AI_BACKGROUND_PROVIDER: z.enum(['', 'gemma']).default(''),
+  GEMMA_MODEL: z.enum(gemmaModels).default(gemmaModels[0]),
+  GEMMA_FALLBACK_MODEL: z.enum(['', ...gemmaModels]).default(''),
   GEMMA_OUTPUT_MODE: z.enum(['schema', 'prompt']).default('schema'),
   GEMMA_THINKING_LEVEL: z.enum(['', 'minimal']).default(''),
   AI_PROVIDER: z.enum(["", "gemini", "groq", "ollama"]).default(""),
@@ -64,6 +67,9 @@ export function readConfig(env) {
   if (config.AI_BACKGROUND_PROVIDER === 'gemma' &&
       (config.AI_PROVIDER !== 'groq' || config.AI_FALLBACK_PROVIDER || !config.GROQ_API_KEY || !config.GEMINI_API_KEY)) {
     throw new Error('Gemma background mode requires Groq primary, both server keys and no fallback')
+  }
+  if (config.GEMMA_FALLBACK_MODEL && config.GEMMA_FALLBACK_MODEL === config.GEMMA_MODEL) {
+    throw new Error('GEMMA_FALLBACK_MODEL must differ from GEMMA_MODEL')
   }
   if (config.INSTANCE_ROLE === 'gateway' && (!config.REDIS_URL || !config.WRITER_ORIGIN || !config.MONGODB_URI)) {
     throw new Error('Gateway requires REDIS_URL, WRITER_ORIGIN and MONGODB_URI')

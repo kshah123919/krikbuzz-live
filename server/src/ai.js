@@ -1,7 +1,6 @@
 import { createScheduler, Unavailable } from './scheduler.js'
 import { z } from 'zod'
 export { Unavailable }
-export const gemmaModel = 'gemma-4-26b-a4b-it'
 
 function wireSchema(schema) {
   const json = z.toJSONSchema(schema)
@@ -45,8 +44,10 @@ export function createAI(config, request = fetch, timeout = 8000, interactiveMs 
 
   // Only aggregate diagnostics are shared. Each scheduler owns its own
   // concurrency, retry timers, balances, token charges and request counters.
+  // Never add model quotas together. Both models draw from one conservative
+  // ledger even if the project reports separate pools.
   const background = adapter({
-    ...config, AI_PROVIDER: 'gemini', GEMINI_MODEL: gemmaModel, AI_FALLBACK_PROVIDER: '',
+    ...config, AI_PROVIDER: 'gemini', GEMINI_MODEL: config.GEMMA_MODEL, AI_FALLBACK_PROVIDER: '',
     AI_RPM: 30, AI_TPM: 16000, AI_DAILY_LIMIT: 14400,
     AI_DAILY_TOKENS: 16000 * 1440 // derived ceiling, no separate account TPD supplied
   }, request, timeout, interactiveMs, usage)
@@ -93,7 +94,7 @@ function adapter(config, request, timeout, interactiveMs, usage) {
       estimates[name] = Math.ceil(Buffer.byteLength(system + input + JSON.stringify(options)) / 3) +
         (options.max_completion_tokens ?? 512)
     }
-    async function send(provider, remaining) {
+    async function send(provider, remaining, alternateModel) {
       const messages = [{ role: 'system', content: system }, { role: 'user', content: input }]
       if (provider === 'ollama') {
         return post('http://127.0.0.1:11434/api/chat', {}, {
@@ -102,7 +103,7 @@ function adapter(config, request, timeout, interactiveMs, usage) {
         }, remaining)
       }
       const gemini = provider === 'gemini'
-      const model = gemini ? config.GEMINI_MODEL : config.GROQ_MODEL
+      const model = gemini ? (alternateModel || config.GEMINI_MODEL) : config.GROQ_MODEL
       const key = gemini ? config.GEMINI_API_KEY : config.GROQ_API_KEY
       const url = gemini
         ? 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent'

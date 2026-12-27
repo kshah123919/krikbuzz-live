@@ -140,3 +140,91 @@ test('Gemma has its own rolling TPM window even when Groq uses a smaller budget'
   assert.equal(ai.usage.calls, 20)
   ai.close()
 })
+
+const other = 'gemma-4-31b-it'
+
+test('only the two verified model IDs are accepted and fallback must differ', () => {
+  assert.throws(() => readConfig({ ...env, GEMMA_FALLBACK_MODEL: 'other' }))
+  assert.throws(() => readConfig({ ...env, GEMMA_MODEL: 'unknown' }))
+  assert.throws(() => readConfig({ ...env, GEMMA_MODEL: other, GEMMA_FALLBACK_MODEL: other }))
+  assert.equal(readConfig({ ...env, GEMMA_MODEL: other }).GEMMA_MODEL, other)
+})
+
+for (const task of ['commentary', 'summary']) {
+  test(task + ' retries 503 twice with jitter then uses only the configured last attempt', async t => {
+    const { setImmediate: flush } = await import('node:timers/promises')
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
+    t.mock.method(Math, 'random', () => 0.5)
+    const calls = []
+    const ai = createAI(readConfig({ ...env, GEMMA_FALLBACK_MODEL: other }), async url => {
+      calls.push(url)
+      return calls.length < 3 ? new Response(null, { status: 503 }) : response({ choice: 'ok' })
+    })
+    const result = ai.run('test', {}, contract, task)
+    await flush()
+    for (const [attempt, delay] of [[1, 750], [2, 1500]]) {
+      t.mock.timers.tick(delay - 1)
+      await flush()
+      assert.equal(calls.length, attempt)
+      t.mock.timers.tick(1)
+      await flush()
+    }
+    assert.deepEqual(await result, { choice: 'ok' })
+    assert.deepEqual(calls, [endpoint, endpoint, endpoint.replace('gemma-4-26b-a4b-it', other)])
+    assert.equal(ai.usage.retries, 2)
+    assert.equal(ai.usage.fallbacks, 1)
+    ai.close()
+  })
+}
+
+test('503 retries honor Retry-After and terminate after three failed requests', async t => {
+  const { setImmediate: flush } = await import('node:timers/promises')
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
+  const ai = createAI(readConfig({ ...env, GEMMA_MODEL: other }), async url => {
+    assert.ok(url.endsWith(other + ':generateContent'))
+    return new Response(null, { status: 503, headers: { 'Retry-After': '4' } })
+  })
+  const failure = assert.rejects(ai.run('test', {}, contract, 'commentary'), { reason: 'provider_unavailable' })
+  await flush()
+  for (const n of [1, 2]) {
+    t.mock.timers.tick(3999)
+    await flush()
+    assert.equal(ai.usage.calls, n)
+    t.mock.timers.tick(1)
+    await flush()
+  }
+  await failure
+  assert.equal(ai.usage.calls, 3)
+  assert.equal(ai.usage.fallbacks, 0)
+  ai.close()
+})
+
+test('configured alternate never receives quota failures, invalid responses or long Retry-After retries', async () => {
+  for (const [status, reason] of [[429, 'provider_quota'], [503, 'provider_unavailable'], [400, 'check_model_and_request']]) {
+    const ai = createAI(readConfig({ ...env, GEMMA_FALLBACK_MODEL: other }), async url => {
+      assert.equal(url, endpoint)
+      return new Response(null, { status, headers: { 'Retry-After': '180' } })
+    })
+    await assert.rejects(ai.run('test', {}, contract, 'summary'), { reason })
+    assert.equal(ai.usage.calls, 1)
+    assert.equal(ai.usage.fallbacks, 0)
+    ai.close()
+  }
+})
+
+test('Gemma backoff releases the queue and Groq remains usable during a retry', async t => {
+  const { setImmediate: flush } = await import('node:timers/promises')
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
+  const ai = createAI(readConfig(env), async url => url === endpoint
+    ? new Response(null, { status: 503 })
+    : Response.json({ choices: [{ message: { content: '{"choice":"ok"}' } }] }))
+  const pending = assert.rejects(ai.run('test', {}, contract, 'commentary'), { reason: 'shutdown' })
+  await flush()
+  await ai.run('test', {}, contract, 'ask')
+  await ai.run('test', {}, contract, 'chat')
+  assert.equal(ai.usage.providers.groq.calls, 2)
+  ai.close()
+  await pending
+  t.mock.timers.tick(60000)
+  assert.equal(ai.usage.providers.gemini.calls, 1)
+})

@@ -159,9 +159,26 @@ export function createScheduler(config, usage, timeout, interactiveMs) {
     if (job.attempts > 0) usage.retries++
     job.attempts++
     try {
-      const response = await job.send(provider.name, Math.min(timeout, job.deadline - Date.now()))
+      const gemma = config.AI_BACKGROUND_PROVIDER === 'gemma' && provider.name === 'gemini' && job.background
+      const alternate = gemma && job.unavailable === 2 && config.GEMMA_FALLBACK_MODEL
+      if (alternate) usage.fallbacks++
+      const response = await job.send(provider.name, Math.min(timeout, job.deadline - Date.now()), alternate)
       const retrySeconds = observe(provider, response)
       if (response.status !== 429 && provider.until <= Date.now()) provider.probe = false
+      if (gemma && response.status === 503) {
+        await response.body?.cancel()
+        job.unavailable = (job.unavailable ?? 0) + 1
+        if (closed || job.attempts >= 3) return reject(job, closed ? 'shutdown' : 'provider_unavailable')
+        // Equal jitter in 500–1000 ms, then 1000–2000 ms. Release the
+        // transport slot while waiting. The pump checks all budgets again.
+        const base = 500 * 2 ** (job.unavailable - 1)
+        job.ready = Math.max(provider.until, Date.now() + base + Math.floor(Math.random() * base))
+        if (job.ready >= job.deadline) return reject(job, 'provider_unavailable')
+        console.warn('Gemma retry', { task, status: 503, attempt: job.attempts,
+          model: config.GEMINI_MODEL, delayMs: job.ready - Date.now() })
+        queue.push(job)
+        return
+      }
       if (response.status === 429 || (response.status >= 500 && !job.background && job.attempts === 1)) {
         await response.body?.cancel()
         const reason = response.status === 429 ? 'provider_quota' : 'provider_unavailable'
