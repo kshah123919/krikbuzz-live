@@ -1,5 +1,50 @@
 # Krikbuzz Live architecture
 
+## System architecture
+
+```mermaid
+flowchart LR
+  UI[React dashboard] <-->|HTTPS| API[Express API]
+  UI <-->|WSS and cursor| Hub[WebSocket hub]
+  API -->|Picks and admin tick| Writer[Match writer]
+  Timer[2.5 second timer] --> Writer
+  Writer -->|Commit delivery| DB[(MongoDB)]
+  Writer -->|After commit| Hub
+  DB -->|Ordered replay| Hub
+  Writer -->|Async jobs| AI[Priority scheduler]
+  API -->|Ask and moderation| AI
+  AI <-->|Chat and Ask| Model[Groq]
+  AI -.->|Optional commentary and recaps| Gemma[Gemma 4 via Gemini API]
+  AI -->|Validated results| DB
+  AI -->|After persistence| Hub
+  Hub -.->|Optional fan-out| Redis[Redis pub/sub]
+  Redis -.-> Gateway[Socket gateway]
+  DB -->|Replay| Gateway
+  Gateway -.->|WSS| UI
+```
+
+The diagram shows dedicated Gemma mode. In Groq-only mode one scheduler serves both workloads. Redis and the gateway are optional. The only path to a new score is a committed writer event. Commentary patches a sequence later and cannot advance the replay cursor.
+
+## Data model and ownership
+
+| Record | Identity and relationship |
+| --- | --- |
+| Match | Permanent string ID `demo` owns the two immutable lineups across cycles. |
+| Ball | Unique match + sequence. Outcome, over coordinates, optional checkpoint and commentary selection form the replay journal. |
+| User | Unique normalized email, bcrypt hash and current role. Public views exclude the hash. |
+| Prediction | Unique match + cycle + innings + over + user. Settled rows supply leaderboard totals without a second points counter. |
+| Chat | Match and user IDs plus display name, accepted text and timestamp. Only persisted messages are broadcast. |
+| InningsSummary | One document per match + cycle + innings, with a processing state and rendered highlights. |
+| WicketDevice | Stores a unique browser endpoint and subscription keys. The notification cursor prevents duplicate sends. |
+| Writer lease | In Redis mode the MongoDB record for the match protects simulation ownership. Redis carries ephemeral events. |
+
+## Failure boundaries and security
+
+- **Database** — A failed insert produces no broadcast. A healthy HTTP process alone cannot certify fresh scores. Check the latest sequence twice.
+- **Network** — Validate browser origins on HTTP and upgrades. Authenticate protected writes separately. Recover the public delivery log by cursor and refresh secondary state over HTTP. A saved offline score always shows its age.
+- **AI** — Treat model responses as untrusted. Constrained selections sacrifice open-ended prose for verifiable statistics. Failed moderation prevents publication. Missing commentary and recaps remain visibly unavailable. See [measured coverage](./README.md#ai-usage-log).
+- **Secrets** — Keep signing keys, provider credentials, Atlas URIs and VAPID private keys server-side. Use TLS and a database-scoped account. Limit proxy trust to the known ingress. Review bearer-token exposure and process-local limits before adding replicas.
+
 ## Runtime
 
 One npm workspace root manages a React SPA and one Node.js modular monolith. Vite compiles TypeScript and Tailwind for the browser. The client renders the latest scorecard and recent deliveries.
@@ -8,7 +53,7 @@ Node loads root environment settings before Express starts. Zod validates the po
 
 Express allows browser access from the configured origin, limits JSON bodies to 32 KiB and returns generic JSON errors. CORS is a browser policy. Protected routes check the signed token and load the current role from MongoDB independently.
 
-## Phase 2 technical walkthrough
+## Cricket engine and persistence
 
 ### From startup to one ball
 
@@ -41,7 +86,7 @@ expand in compact.js replays recorded outcomes through the deterministic cricket
 
 HTTP history takes a fixed upper watermark and streams the JSON envelope through a backpressure-aware pipeline. WebSocket replay reconstructs each 32-ball page from its block boundary. Full historical requests still consume CPU and bandwidth. A client should request only the suffix it lacks.
 
-## Phase 3 walkthrough
+## WebSocket ordering and recovery
 
 ### How a returning fan catches up
 
@@ -61,7 +106,7 @@ A 30-second ping interval removes sockets that miss a pong by the next check. Th
 
 This is one in-process hub. At high fan counts, per-client JSON serialization, repeated full scorecards and network bandwidth can dominate. Measure those costs before scaling. A second server would need shared event distribution and simulator coordination.
 
-## Phase 4 walkthrough
+## Authentication and authorization
 
 1. App.tsx selects standalone routes before mounting the dashboard. Account.tsx shares one labelled form between login and signup. Successful submission replaces the current page with the dashboard, which restores the session. Watching the match requires no account.
 2. user.js uses Zod to trim names, normalize email case and reject invalid passwords before bcrypt. The byte limit prevents bcrypt truncation. Signup ignores unknown fields, including role. MongoDB's unique index resolves concurrent signups. Duplicate email returns 409, which reveals registration status. Password hashes are excluded from normal queries. Responses explicitly select only public profile fields.
@@ -69,7 +114,7 @@ This is one in-process hub. At high fan counts, per-client JSON serialization, r
 4. jsonwebtoken signs an HS256 token with subject, issuer and one-hour expiry. authenticate verifies those constraints and loads the current database user. Missing or invalid credentials and deleted users return 401. requireRole checks the current database role and returns 403 for fans. Reuse authenticate for future protected endpoints. An admin calls the same guarded simulator tick as the timer, so persistence still precedes broadcast.
 5. sessionStorage keeps the bearer token across refreshes in the tab. GET /api/auth/me restores the profile. The UI only reads expiry for display cleanup. An injected script could read this token, so avoid untrusted HTML and use HTTPS. Logout clears local state. A copied token remains valid until expiration unless the account is removed or the secret rotates. There are no refresh tokens.
 
-## Phase 5 walkthrough
+## Prediction locking, settlement and leaderboard
 
 1. The dashboard shows the next over in the current innings. During over 20 there is no further over in that innings. At an innings change the target becomes over 1 of the chase. At completion it becomes over 1 of the next cycle. Those first-over windows may last only one simulator interval (2.5 seconds).
 2. The API verifies the fan and validates the body. The same per-match promise queue serializes the latest committed ball check and prediction insert with timer and admin delivery writes. Once even an illegal delivery is recorded its over has begun. The server derives the cycle when omitted, so clients should include it to detect stale requests across loops. This queue assumes a single writer process.
@@ -78,15 +123,15 @@ This is one in-process hub. At high fan counts, per-client JSON serialization, r
 5. Bucket distance 0, 1 or 2 earns 10, 3 or 0. Each update requires pending status. After a crash the remaining pending rows can finish without changing earlier awards. The board aggregates settled records across cycles and ranks by points descending, correct picks descending and user ID ascending. No separate counter can be incremented twice.
 6. A changed pass sends `{"type":"leaderboard","matchId":"demo"}` to match subscribers outside the ball sequence. The client reloads the board and signed-in fan's picks on notification and reconnect. No private picks travel over the public socket. Results can lag delivery and bucket writes are individually visible. Full aggregation and fan-by-fan HTTP refreshes suit the demo. Larger audiences would need cached rankings and coordinated writers.
 
-## Phase 6 walkthrough
+## AI routing, chat and grounding
 
 ### Provider boundary
 
-ai.js selects a fixed Gemini or Groq HTTPS endpoint with credentials in headers, or a keyless local Ollama endpoint on loopback. It disables cloud fallback for local inference, rejects redirects and gives each attempt eight seconds. At most six requests run concurrently. Interactive tasks can retry a 5xx once after 200 ms. GPT-OSS uses low reasoning effort and strict JSON Schema on initial requests. The completion allowance is 1,024 tokens for interactive and summary work, 640 for commentary arrays and 512 for compact repairs. All models pass through local Zod validation. Timeouts, malformed JSON, invalid schemas and exhaustion become sanitized unavailability. Request and reported token counters are process-local. See the README for daily cost planning.
+ai.js selects a fixed Gemini or Groq HTTPS endpoint with credentials in headers, or a keyless local Ollama endpoint on loopback. It disables cloud fallback for local inference, rejects redirects and gives each attempt eight seconds. Each scheduler runs at most six requests concurrently. Interactive tasks can retry a 5xx once after 200 ms. GPT-OSS uses low reasoning effort and strict JSON Schema on initial requests. The completion allowance is 1,024 tokens for interactive and summary work, 640 for commentary arrays and 512 for compact repairs. All models pass through local Zod validation. Timeouts, malformed JSON, invalid schemas and exhaustion become sanitized unavailability. Request and reported token counters are process-local. See the README for daily cost planning.
 
 ### Shared provider scheduler
 
-One scheduler in the API process serves moderation, Ask and both commentary workers. A bounded queue admits 64 jobs including six active requests. Interactive jobs go first, followed by innings summaries and then commentary, FIFO within each priority. Five of the 90 Groq background calls are protected for summaries at the full 100-call daily limit. Each provider tracks its own rolling minute, UTC day, background allowance and reset times. Background work can spend up to 80% of minute and 90% of daily capacity. All attempts also count against shared limits. No cluster coordination is implied. Other processes using the same key can still exhaust account quota.
+In shared mode one scheduler in the API process serves moderation, Ask and both commentary workers. A bounded queue admits 64 jobs including six active requests. Interactive jobs go first, followed by innings summaries and then commentary, FIFO within each priority. Five of the 90 Groq background calls are protected for summaries at the full 100-call daily limit. Each provider tracks its own rolling minute, UTC day, background allowance and reset times. Background work can spend up to 80% of minute and 90% of daily capacity. All attempts also count against shared limits. No cluster coordination is implied. Other processes using the same key can still exhaust account quota.
 
 A 429 pauses that provider across tasks. Respect Retry-After seconds or HTTP date and the longer exhausted request or token reset. Parse compound duration and timestamp reset headers. If a limit is exhausted without timing information, wait 60 seconds. Track soft request and token reserves separately. A fresh balance for the same resource replaces the old estimate without clearing hard cooldowns. Capacity diagnostics identify the binding resource and reported balance when available. A single probe tests recovery after throttling. Queued jobs hold no network slot and wake on capacity, completion or deadline. Explicit fallback can dispatch while the primary lacks quota. The adapter switches credentials and payload format while retaining local validation. Malformed moderation, unsafe verdicts and authentication errors cannot cause a second opinion from another provider.
 
@@ -128,9 +173,11 @@ The server screens for a supported single question. The backend identifies one c
 
 One model request checks the question against verified answers and chooses a wording ID or unsupported. The server validates the ID and attaches the cycle, innings and sequence stamp itself. A stale answer remains identifiable by its sequence. Classification can misunderstand a question and conservative English matching can refuse valid paraphrases. Questions and chat use separate prompts and neither is included in commentary.
 
-### At 100,000 fans
+## Proposed architecture for 100,000 concurrent fans
 
-The default process owns the simulator, socket registry and provider budgets. G1 allows additional socket gateways while keeping one writer. At 100,000 viewers and one delivery every 2.5 seconds, a single match averages 40,000 ball writes per second with bursts of 100,000. A hypothetical 4 KiB frame would require about 164 MB/s before TLS, replay, chat and commentary. Measure actual frame sizes and peak egress first.
+**Capacity proposal only.** Local load tests used 50 simultaneous clients. Production capacity has not been established.
+
+The default process owns the simulator, socket registry and provider budgets. G1 allows additional socket gateways while keeping one writer. At 100,000 viewers and one delivery every 2.5 seconds, a single match averages 40,000 outbound ball frames per second with bursts of 100,000. A hypothetical 4 KiB frame would require about 164 MB/s before TLS, replay, chat and commentary. Measure actual frame sizes and peak egress first.
 
 1. Keep a fenced writer per match. Publish committed sequences to a durable stream partitioned by match. Recover gaps from MongoDB after writer or broker failure.
 2. Distribute sockets across gateways behind a WebSocket-aware load balancer. Each gateway subscribes once per active match, serializes once and keeps bounded per-client queues. Preserve register-before-replay and cursor deduplication. Cache shared history pages to absorb reconnect bursts.

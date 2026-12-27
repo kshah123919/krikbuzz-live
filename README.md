@@ -31,6 +31,33 @@ Krikbuzz Live is a solo **India AI Open Round 2** project built around a continu
 | Optional wicket alerts | Web Push requires explicit permission and VAPID configuration. Unconfigured and unverified in production. |
 | Optional second socket instance | Redis pub/sub distributes live events to gateways. One writer coordinates simulation and settlement. |
 
+## Competition feature status
+
+Evidence is local unless a row specifies a real provider or deployment. Public load and uninterrupted availability remain unverified.
+
+| Requirement | Status | Evidence and limits |
+| --- | --- | --- |
+| M1 · Authentication and roles | Implemented, verified locally | Fan signup, JWT login and server-side admin checks. |
+| M2 · Simulation and persistence | Implemented, verified locally | 2.5-second timer while awake, legal-ball overs, checkpoints and restart recovery. Free hosting can pause play. |
+| M3 · WebSockets and replay | Verified locally, public test pending | 50 clients, ordered reconnect and restart. Public one-second target needs a live test. |
+| M4 · Predictions | Implemented, verified locally | Over locking, unique picks, settlement and live rankings. |
+| M5 · Chat and moderation | Implemented, provider-dependent | Two-session human test, five attempts per ten seconds and 422 for abuse. Posts fail closed during AI outages. |
+| M6 · Commentary and Ask | **Partial** | Grounded Ask with refusal. Real Gemma run covered 65/120 balls. |
+| M7 · UI and quality | Implemented, partially verified | Responsive layouts, keyboard controls, labelled forms and connection states. Full assistive technology review pending. |
+| G1 · Redis | Optional, verified locally | Two instances, one writer. Single-instance hosting needs no Redis. |
+| G2 · Three highlights | Optional, real run passed | Depends on model availability and budget for each innings. |
+| Bonus · Offline scorecard | Verified locally | Cached public state with timestamp. Requires a previous online visit and service worker support. |
+| Bonus · Voice Ask | Optional, fixture tested | Browser speech support and microphone permission required. |
+| Bonus · Wicket push | Optional, unconfigured in documented deployment | Subscription and deduplication tests. Real device delivery unverified. |
+
+### Screenshots
+
+Existing browser test captures show the actual interface with controlled test inputs. They do not measure production AI quality.
+
+| Offline scorecard | Voice Ask |
+| --- | --- |
+| ![Offline dashboard with the last saved score](docs/bonus/offline.png) | ![Ask the Match speech controls](docs/bonus/voice.png) |
+
 ## Technology stack
 
 | Layer | Implementation |
@@ -102,21 +129,32 @@ Set `AI_BACKGROUND_PROVIDER=gemma` only after [verifying the exact model and set
 
 At five deliveries per call, continuous play requires **4.8 calls/minute or 6,912/day** for commentary alone. A 120-legal-ball innings with one recap and no extras or retries would use 25 calls in five minutes. Repeating that workload would use 7,200 calls/day. Against the supplied 30 RPM, 16,000 TPM and 14,400 RPD, the scheduler's conservative background allowances are 24 RPM, 12,800 TPM and 12,960 RPD. At five calls/minute that leaves an average budget of **2,560 tokens per call**. Shorter innings, partial batches, token bursts and repairs change the result.
 
-**Real baseline before retry changes** · The owner’s Codespaces run passed 26B discovery and native structured JSON preflight. Only 30 of 120 lines succeeded (25%). There were 19 provider failures, repeated HTTP 503 responses, no retries or rate limits, an unavailable recap and 8 ms maximum socket latency. Local fixtures validate the retry paths. Updated real coverage and 31B reliability still need measurement.
+**Real baseline before retry changes** · The owner’s Codespaces run passed 26B discovery and native structured JSON preflight. Only 30 of 120 lines succeeded (25%). There were 19 provider failures, repeated HTTP 503 responses, no retries or rate limits, an unavailable recap and 8 ms maximum socket latency. Local fixtures validate the retry paths. The follow-up run below does not establish a winner between the two models.
 
 Run `npm run compare:gemma` with the [Codespaces settings](./DEPLOYMENT.md#dedicated-gemma-4-verification) before a full `npm run verify:gemma`. Compare ready lines, recap size, HTTP statuses, token usage, latency and retries. A small comparison cannot establish long-run reliability.
+
+## AI usage log
+
+| Activity | How AI was used | Verification and engineering decision |
+| --- | --- | --- |
+| Development | ChatGPT helped interpret requirements, compare designs and explain replay, persistence and quota trade-offs. Codex inspected the repository, implemented changes and wrote tests and documentation. | The owner reviewed iterations and tested Codespaces and deployed flows. Git commits and PRs record the changes. |
+| Debugging | Codex investigated forwarded origins, structured JSON failures, quota waits and retry handling using logs and reproduction tests. | The owner checked Atlas registration, two-session chat and real model responses. Fixture tests isolate failure paths. |
+| Runtime | Groq handles moderation and Ask in the documented setup. Optional Gemma handles five-ball commentary and innings highlights. | Model choices are restricted to stored facts and validated IDs. This limits phrasing and question coverage. A failed response cannot change a score. |
+| Reliability | Background jobs run after delivery persistence. Independent budgets protect interactive traffic in dedicated mode. Gemma retries 503s twice with exponential backoff and jitter. | The optional alternate shares the budget. Queue and deadline limits can leave gaps. The UI reports unavailable results. |
+
+**Owner-reported real Gemma follow-up** · 120/120 live deliveries, **65/120 commentary lines (54.17%, up from 25%)**, innings summary passed, 42 HTTP 503 responses, 32 retries, zero provider rate-limit errors and **12 ms maximum WebSocket latency**. This was a short run. At the same retry rate, 24 full batches + one recap + 32 retries every five minutes implies approximately **16,416 requests/day**, above 14,400 free requests and the lower application guard. This projection excludes preflight and assumes continuous play. Sustained every-ball coverage remains unsatisfied.
 
 ## Performance and testing
 
 **Production evidence** · The project owner confirmed registration and Ask the Match on the deployed site. Production logs showed commentary deferrals and exhausted summary capacity. Public latency, uptime and continuous AI coverage have not been established.
 
-**Local verification** · Node 24, MongoDB 8 and Redis 7. All 84 server tests, 15 client tests and 3 preview tests passed. The production build passed. Chromium applied 14 consecutive ball frames in the desktop and mobile integration run. Provider responses were fixtures, including throttling and malformed responses. Tests exercised actual backend processes, persistent storage and native sockets.
+**Local verification** · Node 24, MongoDB 8 and Redis 7. All 95 server tests, 15 client tests and 3 preview tests passed. The production build passed. Fresh Chromium contexts passed login-first routing, keyboard guest access, signup, logout, login, restart recovery and 14 ordered ball frames. Layout checks covered 320, 390, 768 and 1280 pixels. The production worker passed offline reload and ordered recovery locally. Speech and push used simulations. Provider responses were fixtures, including throttling and malformed responses. Tests exercised actual backend processes, persistent storage and native sockets.
 
 | Scenario | Clients | Received | p50 | p95 | p99 | Max |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Single backend | 50 | 250/250 | 2 ms | 4 ms | 4 ms | 4 ms |
-| Slow AI fixture with chat and Ask | 50 | 250/250 | 2 ms | 3 ms | 3 ms | 3 ms |
-| Writer and Redis gateway | 25 + 25 | 250/250 | 4 ms | 17 ms | 22 ms | 22 ms |
+| Single backend | 50 | 250/250 | 3 ms | 5 ms | 5 ms | 5 ms |
+| Slow AI fixture with chat and Ask | 50 | 250/250 | 2 ms | 4 ms | 4 ms | 4 ms |
+| Writer and Redis gateway | 25 + 25 | 250/250 | 3 ms | 19 ms | 19 ms | 19 ms |
 
 Each run measures five live balls from the pre-save timestamp through client JSON parsing on one host. Timing varies between runs. These figures exclude the public network and browser rendering. Tests also check ten reconnects, replay across cycles, backend restart, duplicate writer rejection and recovery after interrupting both Redis connections separately.
 
@@ -124,7 +162,7 @@ Each run measures five live balls from the pre-save timestamp through client JSO
 
 ## Getting started
 
-Use Node.js 24, npm, Git and Docker on Linux, WSL or GitHub Codespaces. Codespaces users can open the repository directly and skip cloning.
+Use Node.js 24, npm, Git and Docker on Linux, WSL or GitHub Codespaces. In **Codespaces**, open the repository and run only `npm run preview` in the root terminal. For a local checkout with Docker running, use the following commands.
 
 ```bash
 git clone https://github.com/kshah123919/krikbuzz-live.git
@@ -135,8 +173,24 @@ npm run preview
 
 Open the printed Codespaces URL or [localhost:5173](http://localhost:5173). The launcher checks ports, fast-forwards a clean main checkout when safe, updates dependencies, starts or creates the local `krikbuzz-mongo` container and generates a missing JWT secret. It respects an existing database URI. **Never run a development simulator against the production database.** Stop with Ctrl+C. The local database stays running.
 
+### Try the roles
+
+- **Guest** — Open `/` in a fresh tab and choose **Continue as guest**, or visit `/dashboard` directly. No credentials are required.
+- **Fan** — Use Sign up with a unique test email, display name and a fresh password (at least eight characters, at most 72 UTF-8 bytes). Log out and use the same details at `/login`. No shared test password is published.
+- **Admin** — Only a trusted database operator should create a separate account. Confirm the root `.env` targets a disposable local database, use Bash with tracing disabled and choose an unused email. The CLI reads the password from stdin. Existing accounts are never promoted.
+
+```bash
+set +x
+read -r -s -p 'New admin password: ' admin_password
+printf '\n'
+printf '%s' "$admin_password" | node --env-file=.env server/src/create-admin.js 'Local Admin' admin@example.invalid
+unset admin_password
+```
+
 <details>
 <summary>Environment configuration and optional AI</summary>
+
+For manual startup instead of the launcher, run `cp -n .env.example .env` from the root after `npm ci`. Start MongoDB 8 with `docker run -d --name krikbuzz-mongo -p 127.0.0.1:27017:27017 -v krikbuzz-mongo-data:/data/db mongo:8` or reuse it with `docker start krikbuzz-mongo`. Set MONGODB_URI as below and generate a private JWT_SECRET with `openssl rand -hex 32`. Keep PORT=3000 and CLIENT_ORIGIN=http://localhost:5173. Run `npm run dev:server` and `npm run dev:client` in separate terminals.
 
 Use [the environment template](./.env.example) as a reference. Keep the generated JWT secret in the ignored root `.env`. Add these settings only for a separate development database and a provider you are authorized to use.
 
@@ -149,7 +203,7 @@ COMMENTARY_BATCH_SIZE=5
 COMMENTARY_MAX_WAIT_MS=11000
 ```
 
-Supply the key privately. Without a provider and valid key, scores, replay and predictions work while AI features and new chat posts are unavailable. Do not put secrets in client variables. The browser only needs a public backend origin for a separate deployment.
+For Groq, supply the key privately. For dedicated Gemma, add GEMINI_API_KEY and AI_BACKGROUND_PROVIDER=gemma, leave AI_FALLBACK_PROVIDER empty and follow the [model checks](./DEPLOYMENT.md#dedicated-gemma-4-verification). Without a provider and valid key, scores, replay and predictions work while AI features and new chat posts are unavailable. Do not put secrets in client variables. The browser only needs a public backend origin for a separate deployment.
 
 </details>
 
@@ -167,13 +221,22 @@ node server/checks/storage.js
 docker compose -f compose.redis.yaml down
 ```
 
-Integration tests skip without the test URIs. The storage check uses a disposable loopback database and waits for a checkpoint. Optional Chromium checks require Playwright and Chromium available to Node. Run `node scripts/browser-check.cjs` with the test ports free. The `--codespaces` option exercises loopback with simulated forwarding metadata. The `--bonus` option uses a production build.
+Integration tests skip without the test URIs. The storage check uses a disposable loopback database and waits for a checkpoint. Optional Chromium checks require Playwright and Chromium available to Node. Set `CHROMIUM_PATH` to the local executable if needed. Run `node scripts/browser-check.cjs` with the test ports free. The `--codespaces` option exercises loopback with simulated forwarding metadata. The `--bonus` option uses a production build.
 
 </details>
 
+### Optional local Redis
+
+Start MongoDB and `docker compose -f compose.redis.yaml up -d`. Stop any standalone writer first. With the same local root environment, run one command per terminal. The gateway reads replay from MongoDB and forwards HTTP to the writer.
+
+```bash
+REDIS_URL=redis://127.0.0.1:6379 INSTANCE_ROLE=writer PORT=3000 npm start
+REDIS_URL=redis://127.0.0.1:6379 INSTANCE_ROLE=gateway WRITER_ORIGIN=http://127.0.0.1:3000 PORT=3001 npm start
+```
+
 ## API reference
 
-The backend is [krikbuzz-live-dt9o.onrender.com](https://krikbuzz-live-dt9o.onrender.com/api/health). Use JSON bodies and `Authorization: Bearer <token>` for protected routes. The permanent match ID is `demo`.
+The backend is [krikbuzz-live-dt9o.onrender.com](https://krikbuzz-live-dt9o.onrender.com/api/health). Use JSON bodies and `Authorization: Bearer <token>` for protected routes. The original brief specifies HTTP and WebSocket contracts and leaves internal tool names open. The permanent match ID is `demo`.
 
 | Method and route | Access | Request or response |
 | --- | --- | --- |
@@ -192,6 +255,8 @@ The backend is [krikbuzz-live-dt9o.onrender.com](https://krikbuzz-live-dt9o.onre
 | `GET /api/matches/:id/summaries` | Public | Two latest innings records, newest first |
 | `POST /api/matches/:id/simulate` | Admin only | Trigger one delivery. Returns `{seq}` or 409 if a tick is active. |
 | `GET / POST / DELETE /api/matches/demo/wickets` | Signed in | Optional push key, subscription and removal for demo |
+
+The brief specifies `GET /api/matches/:id/balls?since=<seq>` and `/ws?matchId=<id>&since=<seq>`. Every delivery frame contains `"type":"ball"` and an increasing integer `seq`. Prediction buckets are `0-5`, `6-10` and `11+`.
 
 **Socket** · `wss://krikbuzz-live-dt9o.onrender.com/ws?matchId=demo&since=123`. Use the last contiguous sequence, or zero for full history. Only `ball` advances the cursor. `commentary` patches an existing sequence, `chat` delivers a saved message, and `leaderboard` and `summary` signal fresh reads.
 
@@ -214,16 +279,26 @@ vercel.json
 
 ## Deployment
 
+[Backend](https://krikbuzz-live-dt9o.onrender.com) · [Health check](https://krikbuzz-live-dt9o.onrender.com/api/health)
+
+Use the repository root and Node 24 on both hosts. These are configuration references for authorized deployment.
+
+1. **Render Free** — Build with `npm ci --omit=dev`, start with `npm start`, use the injected PORT and health path `/api/health`. Set NODE_ENV=production, CLIENT_ORIGIN=https://krikbuzz-live-orcin-five.vercel.app, restricted Atlas MONGODB_URI, JWT_SECRET and server AI settings. Allow the Render outbound addresses in Atlas. Stop other writers against that database.
+2. **Vercel Hobby** — Set VITE_API_ORIGIN=https://krikbuzz-live-dt9o.onrender.com. Use [vercel.json](./vercel.json) for install, build, output and SPA rewrites.
+3. Check health, guest access, increasing WSS sequences and reconnect in a private window. Health alone checks HTTP liveness.
+
 Vercel Hobby serves the React build from `client/dist`. Set `VITE_API_ORIGIN` to the bare HTTPS API origin. Render Free runs the Node API and native WebSockets on one port. Set `CLIENT_ORIGIN` to the exact Vercel origin and keep MongoDB, JWT and Groq credentials server-side. The current production setup has one writer and no Redis dependency.
 
 See [deployment settings and capacity calculations](./DEPLOYMENT.md), [architecture and recovery](./ARCHITECTURE.md) and [competition requirements](./REQUIREMENTS.md).
 
 ## Current limitations and future scalability
 
-- Render Free can sleep after inactivity. Simulation pauses while the process is asleep. Persisted sequences resume on restart.
+- Render Free can sleep after about 15 minutes of inactivity. Cold starts delay HTTP and WSS. Keep both services and Atlas available through January 31, 2027. Free hours, sleep and quotas prevent an uninterrupted uptime guarantee. Simulation pauses while the process is asleep. Persisted sequences resume on restart.
 - Atlas Free has a finite storage allowance. Monitor the entire database, including chat and indexes. The application does not automatically delete history.
 - The default Groq budget is shared. Dedicated Gemma mode isolates background tasks. Provider limits remain authoritative across restarts. Local counters are process-local. Voice recognition depends on browser support and permission. Wicket alerts require VAPID keys and an eligible browser.
 - **100,000 fans is a design target.** Keep one fenced writer per match, partition a durable event stream by match, distribute sockets behind a WebSocket-aware load balancer, cache replay pages and rankings, and share quota counters. At this cadence one match would average 40,000 outbound ball frames per second before chat or replay. Validate burst traffic and reconnect storms before claiming that scale.
+
+Next priorities are to measure public reconnect latency, improve commentary coverage within free quotas and test speech and push on physical phones.
 
 ## Author
 
