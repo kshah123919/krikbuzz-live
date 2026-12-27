@@ -7,6 +7,9 @@ const schema = z.object({
     const url = new URL(value)
     return url.origin === value && (url.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(url.hostname))
   }).optional(),
+  AI_BACKGROUND_PROVIDER: z.enum(['', 'gemma']).default(''),
+  GEMMA_OUTPUT_MODE: z.enum(['schema', 'prompt']).default('schema'),
+  GEMMA_THINKING_LEVEL: z.enum(['', 'minimal']).default(''),
   AI_PROVIDER: z.enum(["", "gemini", "groq", "ollama"]).default(""),
   OLLAMA_MODEL: z.enum(['qwen2.5:1.5b', 'llama3.2:1b', 'llama3.2:3b']).default('qwen2.5:1.5b'),
   COMMENTARY_BATCH_SIZE: z.coerce.number().int().min(3).max(5).default(5),
@@ -58,6 +61,10 @@ export function readConfig(env) {
     throw new Error('Invalid configuration for ' + result.error.issues.map(i => i.path.join('.')).join(', '))
   }
   const config = result.data
+  if (config.AI_BACKGROUND_PROVIDER === 'gemma' &&
+      (config.AI_PROVIDER !== 'groq' || config.AI_FALLBACK_PROVIDER || !config.GROQ_API_KEY || !config.GEMINI_API_KEY)) {
+    throw new Error('Gemma background mode requires Groq primary, both server keys and no fallback')
+  }
   if (config.INSTANCE_ROLE === 'gateway' && (!config.REDIS_URL || !config.WRITER_ORIGIN || !config.MONGODB_URI)) {
     throw new Error('Gateway requires REDIS_URL, WRITER_ORIGIN and MONGODB_URI')
   }
