@@ -97,3 +97,42 @@ The two-instance exercise in README uses local Redis 7 and MongoDB. Both process
 Stop any old standalone writer first. Start the configured writer, then the gateway. Verify a rising sequence on both sockets and test reconnect with a known cursor. After a crash allow up to 15 seconds for lease expiry before starting the replacement writer. Health checks alone do not establish pub/sub readiness. Roll back by stopping both instances and restarting a single process without Redis variables. No data migration or historical deletion is required.
 
 Verification is local only. No hosted multi-instance service, public latency, free-tier uptime, live provider summary coverage or 100,000-client capacity was verified. Do not provision another hosted instance or broker on the assumption that it is free.
+
+## Dedicated Gemma 4 verification
+
+This is opt-in. Leave the existing production settings unchanged while testing. Use only a free, billing-disabled Gemini API project with confirmed access to `gemma-4-26b-a4b-it`. Check remaining quota first. Use a private environment or ignored root .env for the existing GROQ_API_KEY and GEMINI_API_KEY. Never paste keys into a command or a client variable.
+
+With Node 24, dependencies installed and disposable loopback MongoDB on port 27017, run the following from the root. It uses a separate random database and does not read or write the Atlas match.
+
+```bash
+AI_PROVIDER=groq AI_BACKGROUND_PROVIDER=gemma AI_FALLBACK_PROVIDER='' \
+GEMMA_OUTPUT_MODE=schema GEMMA_THINKING_LEVEL=minimal \
+COMMENTARY_BATCH_SIZE=5 COMMENTARY_MAX_WAIT_MS=11000 npm run verify:gemma
+```
+
+1. The check requires successful model discovery and a valid five-ball response via the same adapter as the writer. It exits on failure. Network failures establish nothing about model access.
+2. If a provider 400 identifies thinking configuration as unsupported, omit it by setting `GEMMA_THINKING_LEVEL=''` and test again. For rejected response schema or MIME fields, explicitly try `GEMMA_OUTPUT_MODE=prompt`. This sends the schema in the prompt and applies the same strict local validation. A prompt-mode pass does not certify native structured output. Do not retry authorization, quota or billing failures as format errors.
+3. A successful preflight starts a roughly five-minute run. It uses a defined sequence of 120 legal outcomes, actual simulator cadence, native sockets and one completed innings. Expect 24 full batches and one summary plus one preflight generation before retries. Check for 120 ready lines, zero missing sequences, a ready three-highlight summary and a zero process exit. Peak rolling requests, provider-reported tokens, latency percentiles and extrapolated daily calls describe this sample only. Missing usage reports fail verification. The aggregate usage object includes preflight, the throughput sample excludes it.
+4. Use only the settings that passed. No real Google response was available during implementation. Never turn on billing to resolve quota issues.
+
+### Render writer settings after approval
+
+Keep the existing server-side GROQ_API_KEY, GEMINI_API_KEY, MongoDB URI, JWT secret, frontend origin, port and TRUST_PROXY_HOPS=1. Do not configure keys on Vercel. The following candidate settings require successful verification first. Blank entries can be removed in Render.
+
+```dotenv
+AI_PROVIDER=groq
+GROQ_MODEL=openai/gpt-oss-20b
+AI_RPM=10
+AI_TPM=8000
+AI_DAILY_LIMIT=100
+AI_DAILY_TOKENS=200000
+AI_FALLBACK_PROVIDER=
+GEMINI_FALLBACK_VERIFIED=false
+AI_BACKGROUND_PROVIDER=gemma
+GEMMA_OUTPUT_MODE=schema
+GEMMA_THINKING_LEVEL=minimal
+COMMENTARY_BATCH_SIZE=5
+COMMENTARY_MAX_WAIT_MS=11000
+```
+
+The dedicated route pins the Gemma model internally, independently of GEMINI_MODEL. It enforces the supplied 30 RPM, 16,000 TPM and 14,400 RPD with the existing background safeguards. No separate provider daily token allowance was supplied. The internal daily upper bound derives from 16,000 × 1,440. Provider limits and headers remain authoritative. The per-process ledgers are independent, so avoid sharing the same keys across concurrent test and production workloads. Removing AI_BACKGROUND_PROVIDER restores the original routing. No migration is needed.
