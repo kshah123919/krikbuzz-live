@@ -39,7 +39,7 @@ Krikbuzz Live is a solo **India AI Open Round 2** project built around a continu
 | API | Node.js 24, Express, JavaScript modules, Zod, bcrypt and JWT |
 | Persistence | MongoDB, Mongoose, versioned compact events and compressed checkpoints |
 | Live transport | Native browser WebSocket, Node `ws`, optional Redis 7 pub/sub |
-| AI | Groq `openai/gpt-oss-20b` in production. Optional Gemini and local Ollama adapters |
+| AI | Groq `openai/gpt-oss-20b` in production. Optional dedicated Gemma 4 via Gemini API, generic Gemini and local Ollama adapters |
 | Hosting | Vercel Hobby frontend, Render Free backend, MongoDB Atlas Free |
 
 ## System architecture
@@ -55,7 +55,8 @@ flowchart LR
   DB -->|Ordered replay| Hub
   Writer -->|Async jobs| AI[Priority scheduler]
   API -->|Ask and moderation| AI
-  AI <-->|Bounded calls| Model[Groq]
+  AI <-->|Chat and Ask| Model[Groq]
+  AI -.->|Optional commentary and recaps| Gemma[Gemma 4 via Gemini API]
   AI -->|Validated results| DB
   AI -->|After persistence| Hub
   Hub -.->|Optional fan-out| Redis[Redis pub/sub]
@@ -75,7 +76,7 @@ The diagram shows logical flows within one Node application. In optional two-ins
 - **Grounding.** Ask supports leading scorers, wickets, run rate, chase requirements, boundaries and the last completed over. The server computes candidate answers at a specific sequence. The model selects a validated ID. Unsupported or ungrounded questions return 422. Commentary uses verified opening and ending options for each ball. Invalid selections never become published lines.
 - **Security.** Signup creates a fan. The API checks bearer JWTs and loads the current role from MongoDB. Passwords are bcrypt-hashed. Chat allows five attempts per account per ten seconds, Ask ten per IP per minute. Moderation fails closed when AI is unavailable. Production restricts browser origins to the configured frontend.
 
-### What the free AI budget buys
+### Groq-only coverage
 
 At 2.5 seconds per ball, continuous play creates **34,560 deliveries per day**. The account allows 10 requests/minute, 100/day, 8,000 tokens/minute and 200,000/day. Request counts alone rule out full coverage.
 
@@ -94,6 +95,16 @@ Chat moderation and Ask have first priority, followed by innings summaries, then
 The scheduler respects hard provider cooldowns. A new balance can replace an older soft reserve for the same resource. A short wait can stay queued. A quota wait beyond the job deadline ends visibly as `quota_exhausted`. Unclaimed work outside the newest 24 balls or older than two minutes expires as unavailable. Successful lines and all deliveries stay in the journal. No fallback line is displayed as AI output.
 
 </details>
+
+### Optional Gemma 4 commentary and innings recaps
+
+Set `AI_BACKGROUND_PROVIDER=gemma` only after [verifying the exact model and settings](./DEPLOYMENT.md#dedicated-gemma-4-verification). The writer sends public delivery choices and verified innings facts to `GEMMA_MODEL` using the Gemini API. Choose `gemma-4-26b-a4b-it` (default) or `gemma-4-31b-it`. Chat moderation and Ask stay with Groq. Independent schedulers prevent a cooldown on one provider from blocking the other. Groq never takes over Gemma jobs. An optional second Gemma model shares one conservative budget and can receive only the third attempt after two HTTP 503 responses.
+
+At five deliveries per call, continuous play requires **4.8 calls/minute or 6,912/day** for commentary alone. A 120-legal-ball innings with one recap and no extras or retries would use 25 calls in five minutes. Repeating that workload would use 7,200 calls/day. Against the supplied 30 RPM, 16,000 TPM and 14,400 RPD, the scheduler's conservative background allowances are 24 RPM, 12,800 TPM and 12,960 RPD. At five calls/minute that leaves an average budget of **2,560 tokens per call**. Shorter innings, partial batches, token bursts and repairs change the result.
+
+**Real baseline before retry changes** · The owner’s Codespaces run passed 26B discovery and native structured JSON preflight. Only 30 of 120 lines succeeded (25%). There were 19 provider failures, repeated HTTP 503 responses, no retries or rate limits, an unavailable recap and 8 ms maximum socket latency. Local fixtures validate the retry paths. Updated real coverage and 31B reliability still need measurement.
+
+Run `npm run compare:gemma` with the [Codespaces settings](./DEPLOYMENT.md#dedicated-gemma-4-verification) before a full `npm run verify:gemma`. Compare ready lines, recap size, HTTP statuses, token usage, latency and retries. A small comparison cannot establish long-run reliability.
 
 ## Performance and testing
 
@@ -211,7 +222,7 @@ See [deployment settings and capacity calculations](./DEPLOYMENT.md), [architect
 
 - Render Free can sleep after inactivity. Simulation pauses while the process is asleep. Persisted sequences resume on restart.
 - Atlas Free has a finite storage allowance. Monitor the entire database, including chat and indexes. The application does not automatically delete history.
-- The Groq budget is shared. Provider limits remain authoritative across restarts. Local counters are process-local. Voice recognition depends on browser support and permission. Wicket alerts require VAPID keys and an eligible browser.
+- The default Groq budget is shared. Dedicated Gemma mode isolates background tasks. Provider limits remain authoritative across restarts. Local counters are process-local. Voice recognition depends on browser support and permission. Wicket alerts require VAPID keys and an eligible browser.
 - **100,000 fans is a design target.** Keep one fenced writer per match, partition a durable event stream by match, distribute sockets behind a WebSocket-aware load balancer, cache replay pages and rankings, and share quota counters. At this cadence one match would average 40,000 outbound ball frames per second before chat or replay. Validate burst traffic and reconnect storms before claiming that scale.
 
 ## Author

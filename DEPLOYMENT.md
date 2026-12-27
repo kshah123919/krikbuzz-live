@@ -97,3 +97,72 @@ The two-instance exercise in README uses local Redis 7 and MongoDB. Both process
 Stop any old standalone writer first. Start the configured writer, then the gateway. Verify a rising sequence on both sockets and test reconnect with a known cursor. After a crash allow up to 15 seconds for lease expiry before starting the replacement writer. Health checks alone do not establish pub/sub readiness. Roll back by stopping both instances and restarting a single process without Redis variables. No data migration or historical deletion is required.
 
 Verification is local only. No hosted multi-instance service, public latency, free-tier uptime, live provider summary coverage or 100,000-client capacity was verified. Do not provision another hosted instance or broker on the assumption that it is free.
+
+## Dedicated Gemma 4 verification
+
+Use only an existing free, billing-disabled Google project with both model IDs available. Keep the existing GEMINI_API_KEY and GROQ_API_KEY in Codespaces secrets or the ignored root .env. Never paste them into a terminal command. Stop any other test sharing these quotas. The comparison uses no database and the full test uses a disposable local database, never Atlas.
+
+### Short comparison first
+
+Run in the Codespaces terminal at the repository root. Keep the same settings for both models. Omit the checkout commands if the current checkout already contains this revision.
+
+```bash
+git fetch origin
+git switch feat/gemma-commentary
+git pull --ff-only origin feat/gemma-commentary
+npm ci
+export AI_PROVIDER=groq AI_BACKGROUND_PROVIDER=gemma AI_FALLBACK_PROVIDER=''
+export GEMMA_OUTPUT_MODE=schema GEMMA_THINKING_LEVEL=minimal
+export COMMENTARY_BATCH_SIZE=5 COMMENTARY_MAX_WAIT_MS=11000
+export GEMMA_FALLBACK_MODEL=''
+npm run compare:gemma
+```
+
+The comparison disables fallback so a success belongs to the displayed model. Each model gets the same first and last five deliveries of a controlled innings plus one recap. Expect six generation calls across both models before retries, at most 18, plus model discovery. A 60-second pause separates generation windows. The comparison stops switching models on throttling. A nonzero exit means at least one check failed. Inspect each model’s JSON separately. Look for ready 10, recap 3, few 503s and low elapsedMs. If neither passes, stop and investigate. Missing usage counts do not imply free tokens.
+
+### Full run after comparison
+
+Keep the same terminal environment. Wait for any cooldown and check the remaining project quota. Use **one** of these selections based on the observed result. The first command is an example, not a model recommendation.
+
+```bash
+export GEMMA_MODEL=gemma-4-26b-a4b-it
+# For 31B instead, uncomment the next line.
+# export GEMMA_MODEL=gemma-4-31b-it
+docker start krikbuzz-mongo
+npm run verify:gemma
+```
+
+Skip the Docker command when MongoDB is already running locally on port 27017. If the container is missing and the port is free, create it with `docker run -d --name krikbuzz-mongo -p 127.0.0.1:27017:27017 -v krikbuzz-mongo-data:/data/db mongo:8`. Do not run another simulator against production.
+
+1. The check requires successful model discovery and a valid five-ball response via the same adapter as the writer. It exits on failure. Network failures establish nothing about model access.
+2. If a provider 400 identifies thinking configuration as unsupported, omit it by setting `GEMMA_THINKING_LEVEL=''` and test again. For rejected response schema or MIME fields, explicitly try `GEMMA_OUTPUT_MODE=prompt`. This sends the schema in the prompt and applies the same strict local validation. A prompt-mode pass does not certify native structured output. Do not retry authorization, quota or billing failures as format errors.
+3. A successful preflight starts a roughly five-minute run. It uses a defined sequence of 120 legal outcomes, actual simulator cadence, native sockets and one completed innings. Expect 24 full batches and one summary plus one preflight generation before retries. Check for 120 ready lines, zero missing sequences, a ready three-highlight summary and a zero process exit. Peak rolling requests, provider-reported tokens, latency percentiles and extrapolated daily calls describe this sample only. Missing usage reports fail verification. The aggregate usage object includes preflight, the throughput sample excludes it.
+4. Use only the settings that passed. The owner confirmed native 26B JSON preflight, but the original sustained run delivered only 30/120 lines. Verify again after these changes. Never turn on billing to resolve quota issues.
+
+### Render writer settings after approval
+
+Keep the existing server-side GROQ_API_KEY, GEMINI_API_KEY, MongoDB URI, JWT secret, frontend origin, port and TRUST_PROXY_HOPS=1. Do not configure keys on Vercel. The following candidate settings require successful verification first. Blank entries can be removed in Render.
+
+```dotenv
+AI_PROVIDER=groq
+GROQ_MODEL=openai/gpt-oss-20b
+AI_RPM=10
+AI_TPM=8000
+AI_DAILY_LIMIT=100
+AI_DAILY_TOKENS=200000
+AI_FALLBACK_PROVIDER=
+GEMINI_FALLBACK_VERIFIED=false
+AI_BACKGROUND_PROVIDER=gemma
+GEMMA_MODEL=gemma-4-26b-a4b-it
+GEMMA_FALLBACK_MODEL=
+GEMMA_OUTPUT_MODE=schema
+GEMMA_THINKING_LEVEL=minimal
+COMMENTARY_BATCH_SIZE=5
+COMMENTARY_MAX_WAIT_MS=11000
+```
+
+Use the verified winner as GEMMA_MODEL. Keep GEMMA_FALLBACK_MODEL empty unless both models passed independently. If 26B is primary, test optional failover separately with `GEMMA_FALLBACK_MODEL=gemma-4-31b-it npm run verify:gemma`. Reverse the IDs if 31B is primary. Check alternateCalls to see whether fallback actually occurred. Without an alternate call, the live failover path remains untested.
+
+Both Google models have reported limits of 30 RPM, 16,000 TPM and 14,400 RPD. Shared project quota is unknown. The application uses one combined ledger with the same ceilings, never their sum. It retains the 80% minute and 90% daily background safeguards. A steady 25 requests per five minutes projects to 7,200/day. An extra retry on every request would reach 14,400/day and exceed the local background allowance of 12,960/day. Retries improve transient recovery but cannot fix sustained provider overload.
+
+The dedicated route uses GEMMA_MODEL independently of GEMINI_MODEL. It enforces the supplied 30 RPM, 16,000 TPM and 14,400 RPD with the existing background safeguards. No separate provider daily token allowance was supplied. The internal daily upper bound derives from 16,000 × 1,440. Provider limits and headers remain authoritative. The per-process ledgers are independent, so avoid sharing the same keys across concurrent test and production workloads. Removing AI_BACKGROUND_PROVIDER restores the original routing. No migration is needed.

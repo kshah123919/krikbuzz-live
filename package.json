@@ -6,6 +6,8 @@
   "scripts": {
     "preview": "bash scripts/preview.sh",
     "verify:ai": "node --env-file-if-exists=.env server/checks/live-ai.js",
+    "compare:gemma": "node --env-file-if-exists=.env server/checks/compare-gemma.js",
+    "verify:gemma": "node --env-file-if-exists=.env server/checks/commentary.js 120 --gemma",
     "verify:commentary": "node --env-file-if-exists=.env server/checks/commentary.js",
     "dev:client": "npm run dev -w client",
     "dev:server": "npm run dev -w server",

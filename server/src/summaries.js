@@ -16,7 +16,7 @@ export function ended(event) {
 
 // Like Ask the Match, let the model edit by selection. Never interpolate
 // provider text, even for a valid-looking player name or score.
-async function highlights(ai, { state, innings }) {
+export async function highlights(ai, { state, innings }) {
   const s = state.innings[innings - 1]
   const bat = s.batting.filter(p => p.balls).sort((a, b) => b.runs - a.runs)
   const bowl = s.bowling.filter(p => p.legalBalls || p.runs).sort((a, b) => b.wickets - a.wickets)

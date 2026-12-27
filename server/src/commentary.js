@@ -2,7 +2,7 @@ import { choices, selection } from './phrases-v1.js'
 import { Ball, selectedBalls } from './store.js'
 import { commentaryFormat, repairFormat } from './commentary-format.js'
 
-async function describe(ai, balls, compact) {
+export async function describe(ai, balls, compact) {
   // The choices already contain the verified players, score and result.
   // Avoid billing for a second copy of the scorecard context.
   const deliveries = balls.map(ball => {
